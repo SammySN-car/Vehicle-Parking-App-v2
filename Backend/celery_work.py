@@ -1,3 +1,4 @@
+"""Imports the Celery class from the celery library. This class provides the necessary functionality for defining and running asynchronous tasks within the application. It establishes the foundation for Celery integration in the backend."""
 from celery import Celery
 from celery.schedules import crontab
 def make_celery():
