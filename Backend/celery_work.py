@@ -2,6 +2,7 @@
 from celery import Celery
 from celery.schedules import crontab
 def make_celery():
+    """Returns a Celery instance named parking_app. This instance is configured to use redis://localhost:6379/0 as the broker and redis://localhost:6379/1 as the backend. It includes Backend.tasks.user_task for task execution."""
     return Celery('parking_app',broker="redis://localhost:6379/0",backend='redis://localhost:6379/1',include=['Backend.tasks.user_task'])
 
 celery=make_celery()
