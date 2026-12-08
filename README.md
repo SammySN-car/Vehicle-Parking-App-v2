@@ -1,4 +1,4 @@
-﻿# Vehicle Parking App — v2
+# Vehicle Parking App — v2
 
 Full-stack rewrite of the parking booking system: **Flask REST API** + **Vue 3 (Vite)** SPA, with JWT auth, SQLAlchemy models, Celery/Redis background CSV exports, and Flask-Mail password recovery.
 
@@ -102,6 +102,21 @@ npm run dev
 ```
 
 Default admin (seeded on first run): `ADMIN@gmail.com` / `admin`.
+
+The frontend talks to `http://localhost:5000` by default; set `VITE_API_URL` in `Frontend/.env.local` to point it elsewhere. Redis is optional for the API: without it the summaries are simply not cached.
+
+## Tests
+
+```bash
+pip install pytest
+python -m pytest Backend/tests
+```
+
+The tests use a throwaway SQLite file (`PARKING_DB_PATH`), never `Backend/data/parking.db`.
+
+## Interface
+
+The UI is drawn as a lot seen from above: each lot is a strip of painted bays, and a taken bay holds a car. Tarmac grey carries navigation, road-marking yellow the lines, parking-sign blue the actions, and green and red mean only free and taken. Type is Barlow Condensed (signage) for headings, Public Sans for text, and JetBrains Mono for plates, times and money; vehicle numbers are shown as licence plates.
 
 ## API overview
 

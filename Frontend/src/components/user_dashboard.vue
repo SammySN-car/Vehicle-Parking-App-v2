@@ -1,212 +1,211 @@
 <script setup>
-    import { ref, onMounted, onBeforeUnmount } from 'vue'
-    import { useRouter } from 'vue-router'
-    import axios from 'axios'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import api, { errorMessage } from '@/api'
+import { formatTime, rupees } from '@/session'
+import AppShell from './AppShell.vue'
 
-    const search_term = ref('')
-    const router = useRouter()
-    const booked = ref([])
-    const released = ref([])
-    const details= ref([])
-    const lots = ref([])
-    const message = ref('')
-    const userid= localStorage.getItem('id')
-    const token = localStorage.getItem('token')
-    const role = localStorage.getItem('role') || 'user'
-    const downl = ref('')
-    const downR = ref(false)
-    let starpoll = null
+const booked = ref([])
+const released = ref([])
+const lots = ref([])
+const results = ref(null)
+const term = ref('')
+const error = ref('')
+const loading = ref(true)
+const searching = ref(false)
 
-    const stpoll = () => {
-        starpoll = setInterval(checkdownl, 3000)
-    }
-    onBeforeUnmount(() => {
-        if (starpoll){
-            clearInterval(starpoll)
-            starpoll = null
-    }})
-    const cleardownl = () => {
-        localStorage.removeItem('file_name')
-        downR.value = false
-        URL.revokeObjectURL(downl.value)
-    }
-    const checkdownl = async () => {
-        const file_name = localStorage.getItem('file_name')
-        if (!file_name) return
+// CSV export: started here, then polled until the worker has written the file.
+const exportState = ref('idle') // idle | working | ready | failed
+const exportUrl = ref('')
+let poll = null
 
-        try {
-            const pat = await axios.get(`http://localhost:5000/user/export_csv/${file_name}`, {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                },
-                responseType: 'blob'
-            })
-            if (pat.status === 200) {
-                downl.value = URL.createObjectURL(pat.data)
-                downR.value = true
-                if (starpoll) {
-                    clearInterval(starpoll)
-                    starpoll = null
-                }
-            }
-        } catch {}
-    }
-    onMounted(async () => {
-        try {
-            const pat = await axios.get('http://localhost:5000/user/home', {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            })
-            booked.value = pat.data.booked
-            released.value = pat.data.released
-            details.value=pat.data.details
-            const file_name = localStorage.getItem('file_name')
-            if (file_name!=='none') {
-                stpoll()
-            }
-            
-        } catch (err) {
-            message.value = err.response?.data?.message || 'Error occurred'
-        }
-    })
-    const Search = async () => {
-        try {
-            const cat = await axios.post('http://localhost:5000/user/home', { search_term: search_term.value }, {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            })
-            lots.value = cat.data.lots
-        } catch (err) {
-            message.value = err.response?.data?.message || 'Error occurred'
-        }
-    }
+async function load() {
+  try {
+    const { data } = await api.get('/user/home')
+    booked.value = data.booked
+    released.value = data.released
+    lots.value = data.details
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function search() {
+  if (!term.value.trim()) {
+    results.value = null
+    return
+  }
+  searching.value = true
+  try {
+    const { data } = await api.post('/user/home', { search_term: term.value.trim() })
+    results.value = data.lots
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    searching.value = false
+  }
+}
+
+async function checkExport() {
+  const fileName = localStorage.getItem('file_name')
+  if (!fileName || fileName === 'none') return
+  try {
+    const res = await api.get(`/user/export_csv/${fileName}`, { responseType: 'blob' })
+    exportUrl.value = URL.createObjectURL(res.data)
+    exportState.value = 'ready'
+    stopPolling()
+  } catch {
+    /* not written yet; keep waiting */
+  }
+}
+function stopPolling() {
+  if (poll) clearInterval(poll)
+  poll = null
+}
+async function startExport() {
+  exportState.value = 'working'
+  try {
+    const { data } = await api.get('/user/export_csv')
+    localStorage.setItem('file_name', data.file_name)
+    stopPolling()
+    poll = setInterval(checkExport, 3000)
+  } catch {
+    exportState.value = 'failed'
+  }
+}
+function forgetExport() {
+  localStorage.removeItem('file_name')
+  if (exportUrl.value) URL.revokeObjectURL(exportUrl.value)
+  exportState.value = 'idle'
+}
+
+onMounted(() => {
+  load()
+  const pending = localStorage.getItem('file_name')
+  if (pending && pending !== 'none') {
+    exportState.value = 'working'
+    checkExport()
+    poll = setInterval(checkExport, 3000)
+  }
+})
+onBeforeUnmount(stopPolling)
+
+const shownLots = computed(() => results.value ?? lots.value)
 </script>
 
 <template>
-    <div class="container mt-4">
-        <nav class="nav flex-column flex-lg-row mb-4 bg-light p-3">
-            <router-link class="nav-link active" to="/user/home">Home</router-link>
-            <router-link class="nav-link" to="/user/summary">Summary</router-link>
-            <router-link class="nav-link" to="/logout">Logout</router-link>
-            <router-link class="nav-link" :to="`/${role}/edit_profile`">Edit Profile</router-link>
-        </nav>
-        <div v-if="message" class="alert alert-danger" role="alert">
-            {{ message }}
-        </div>
-        <h1 class="mb-3">Recent Parking History</h1>
-        <div class="table-responsive">
-            <table class="table table-striped table-bordered">
-                <thead class="table-dark">
-                    <tr>
-                        <th scope="col">Reservation ID</th>
-                        <th scope="col">Location</th>
-                        <th scope="col">Vehicle No</th>
-                        <th scope="col">Timestamp</th>
-                        <th scope="col">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr v-for="user in booked" :key="user.id">
-                        <td>{{ user.id }}</td>
-                        <td>{{ user.prime_location_name }}</td>
-                        <td>{{ user.vehicle_number }}</td>
-                        <td>None</td>
-                        <td>
-                            <button type="button" class="btn btn-primary btn-sm" @click="router.push(`/user/release/${user.id}`)">Release</button>
-                        </td>
-                    </tr>
-                    <tr v-for="user in released" :key="user.id">
-                        <td>{{ user.id }}</td>
-                        <td>{{ user.prime_location_name }}</td>
-                        <td>{{ user.vehicle_number }}</td>
-                        <td>{{ user.leaving_timestamp }}</td>
-                        <td>Already Released</td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-        <hr>
-        <form @submit.prevent="Search" class="mb-4">
-            <div class="row">
-                <div class="col-md-8">
-                    <label for="search_term" class="form-label">Search Parking</label>
-                    <input type="text" class="form-control" id="search_term" name="search_term" v-model="search_term" placeholder="Search by location or pincode" required>
-                </div>
-                <div class="col-md-4 d-flex align-items-end">
-                    <button type="submit" class="btn btn-primary w-100">Search</button>
-                </div>
-            </div>
+  <AppShell eyebrow="Driver" title="Park" lead="Pick a lot with free bays. You pay by the hour when you leave.">
+    <p v-if="error" class="notice notice-error" role="alert" style="margin-bottom: 16px">{{ error }}</p>
+
+    <section v-if="booked.length" class="parked" aria-labelledby="parked-title">
+      <h2 id="parked-title" class="section-title">Parked now</h2>
+      <div class="tickets">
+        <article v-for="b in booked" :key="b.id" class="ticket">
+          <div class="ticket-main">
+            <span class="plate">{{ b.vehicle_number }}</span>
+            <h3>{{ b.prime_location_name }}</h3>
+            <p class="muted num">Since {{ formatTime(b.parking_timestamp) }}</p>
+            <p class="muted num">{{ rupees(b.price) }} per hour</p>
+          </div>
+          <router-link :to="`/user/release/${b.id}`" class="btn btn-primary">Release</router-link>
+        </article>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="lots-title">
+      <div class="lots-head">
+        <h2 id="lots-title" class="section-title">{{ results ? 'Search results' : 'Lots with free bays' }}</h2>
+        <form class="search" role="search" @submit.prevent="search">
+          <label class="sr-only" for="lot-search">Search lots</label>
+          <input id="lot-search" v-model="term" class="input" type="search" placeholder="Area name or pincode" @search="search" />
+          <button class="btn btn-secondary" type="submit" :disabled="searching">Search</button>
         </form>
-        <div class="table-responsive">
-            <table class="table table-striped table-bordered">
-                <thead class="table-dark">
-                    <tr>
-                        <th scope="col">Lot ID</th>
-                        <th scope="col">Address</th>
-                        <th scope="col">Available</th>
-                        <th scope="col">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr v-for="user in lots" :key="user.id">
-                        <td>{{ user.id }}</td>
-                        <td>{{ user.prime_location_name }}</td>
-                        <td>{{ user.available }}</td>
-                        <td>
-                            <button type="button" class="btn btn-primary btn-sm" @click="router.push(`/user/book/${user.id}`)">Book</button>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
+      </div>
+
+      <p v-if="loading" class="muted">Loading lots…</p>
+      <div v-else-if="!shownLots.length" class="empty">
+        <strong>{{ results ? 'No free lots match that search' : 'Every lot is full right now' }}</strong>
+        <span v-if="results">Try a nearby pincode, or <button class="linkish" type="button" @click="term = ''; results = null">show all lots</button>.</span>
+      </div>
+      <ul v-else class="lot-list">
+        <li v-for="lot in shownLots" :key="lot.id" class="lot-row">
+          <div>
+            <strong>{{ lot.prime_location_name }}</strong>
+            <span class="muted addr">{{ lot.address }}<template v-if="lot.pincode"> · <span class="num">{{ lot.pincode }}</span></template></span>
+          </div>
+          <span class="num price">{{ rupees(lot.price) }}/h</span>
+          <span class="status status-free">{{ lot.available }} free</span>
+          <router-link :to="`/user/book/${lot.id}`" class="btn btn-primary btn-sm">Book</router-link>
+        </li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-labelledby="history-title">
+      <div class="lots-head">
+        <h2 id="history-title" class="section-title">History</h2>
+        <div class="export">
+          <button v-if="exportState === 'idle' || exportState === 'failed'" class="btn btn-secondary btn-sm" type="button" @click="startExport">
+            Export as CSV
+          </button>
+          <span v-else-if="exportState === 'working'" class="muted">Preparing your CSV…</span>
+          <template v-else>
+            <a :href="exportUrl" download="parking-history.csv" class="btn btn-primary btn-sm">Download CSV</a>
+            <button class="btn btn-secondary btn-sm" type="button" @click="forgetExport">Done</button>
+          </template>
+          <span v-if="exportState === 'failed'" class="notice notice-error small">Export could not start. Is the worker running?</span>
         </div>
-        <hr>
-        <div class="table-responsive">
-            <table class="table table-striped table-bordered">
-                <thead class="table-dark">
-                    <tr>
-                        <th scope="col">Lot ID</th>
-                        <th scope="col">Address</th>
-                        <th scope="col">Available</th>
-                        <th scope="col">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr v-for="user in details" :key="user.id">
-                        <td>{{ user.id }}</td>
-                        <td>{{ user.prime_location_name }}</td>
-                        <td>{{ user.available }}</td>
-                        <td>
-                            <button type="button" class="btn btn-primary btn-sm" @click="router.push(`/user/book/${user.id}`)">Book</button>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-        <button type="button" class="btn btn-primary mt-3" @click="router.push('/user/export_csv')">Export Your Details</button>
-        <div v-if="downR" class="alert alert-success mt-3" role="alert">
-            Your CSV file is ready!
-            <a :href="downl" target="_blank" class="btn btn-success btn-sm mt-2" download="your_csv" >Download CSV</a>
-        </div>
-    </div>
+      </div>
+      <div v-if="!released.length" class="empty"><strong>No finished bookings yet</strong></div>
+      <div v-else class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Lot</th><th>Vehicle</th><th>Parked</th><th>Left</th><th>Paid</th></tr></thead>
+          <tbody>
+            <tr v-for="r in released" :key="r.id">
+              <td>{{ r.prime_location_name }}</td>
+              <td><span class="plate">{{ r.vehicle_number }}</span></td>
+              <td class="num">{{ formatTime(r.parking_timestamp) }}</td>
+              <td class="num">{{ formatTime(r.leaving_timestamp) }}</td>
+              <td class="num">{{ rupees(r.parking_cost) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </AppShell>
 </template>
 
 <style scoped>
-.nav-link {
-    color: #007bff;
-    padding: 0.5rem 1rem;
+.parked { margin-bottom: 16px; }
+.tickets { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.ticket {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  border-left: 6px solid var(--paint); padding: 16px;
 }
-.nav-link:hover {
-    color: #0056b3;
-    background-color: #f8f9fa;
+.ticket h3 { margin: 8px 0 2px; font-size: 17px; }
+.ticket p { margin: 0; font-size: 13px; }
+.panel + .panel, .parked + .panel { margin-top: 16px; }
+.lots-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.lots-head .section-title { margin: 0; }
+.search { display: flex; gap: 8px; flex: 0 1 380px; }
+.lot-list { list-style: none; margin: 0; padding: 0; }
+.lot-row {
+  display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 16px;
+  padding: 12px 0; border-top: 1px solid var(--line);
 }
-.nav-link.active {
-    color: #ffffff;
-    background-color: #007bff;
-    border-radius: 0.25rem;
-}
-.table th, .table td {
-    vertical-align: middle;
+.lot-row:first-child { border-top: 0; }
+.addr { display: block; font-size: 13px; }
+.price { font-weight: 600; }
+.export { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.small { padding: 4px 10px; font-size: 13px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--sign); text-decoration: underline; cursor: pointer; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (max-width: 600px) {
+  .lot-row { grid-template-columns: 1fr auto; row-gap: 6px; }
+  .lot-row > div { grid-column: 1 / -1; }
+  .lot-row .price { grid-column: 1; }
+  .lot-row .status { grid-column: 2; justify-self: end; }
+  .lot-row .btn { grid-column: 1 / -1; }
 }
 </style>

@@ -1,15 +1,12 @@
 <script setup>
-    import { useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
+import { clearSession } from '@/session'
 
-    const router = useRouter()
-    localStorage.removeItem('token')
-    router.push('/')
+// Clear every key (the old version left the role and id behind) and go to sign-in.
+clearSession()
+useRouter().replace('/')
 </script>
 
 <template>
-    <div class="container mt-5 text-center">
-        <div class="alert alert-info" role="alert">
-            Logging out... Redirecting to login page
-        </div>
-    </div>
+  <p class="notice" style="margin: 40px auto; max-width: 320px; text-align: center">Signing out…</p>
 </template>

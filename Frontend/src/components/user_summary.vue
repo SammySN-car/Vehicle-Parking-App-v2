@@ -1,95 +1,62 @@
 <script setup>
-    import { BarController, BarElement, CategoryScale, Chart, LinearScale } from 'chart.js'
-    import { onMounted, ref } from 'vue'
-    import axios from 'axios'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import api, { errorMessage } from '@/api'
+import { barChart, css } from '@/charts'
+import { rupees } from '@/session'
+import AppShell from './AppShell.vue'
 
-    Chart.register(BarController, BarElement, CategoryScale, LinearScale)
-    const chartCanvas = ref(null)
-    const token = localStorage.getItem('token')
-    const message = ref('')
-    const role = localStorage.getItem('role')
-    const chart_is = ref(true)
-    const newchart = ref(null)
-    onMounted(async () => {
-        try {
-            const pat = await axios.get('http://localhost:5000/user/summary', {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            })
-            const summary = pat.data.summary
-            if (!summary || summary.length === 0) {
-                message.value = 'No data available'
-                chart_is.value = false
-                return
-            }
-            if (newchart.value) {
-                newchart.value.destroy()
-            }
-            const labels = summary.map(d => `Lot ${d.lot_id}`)
-            const values = summary.map(d => d.used)
+const canvas = ref(null)
+const rows = ref(null)
+const error = ref('')
+let chart = null
 
-            newchart.value = new Chart(chartCanvas.value, {
-                type: 'bar',
-                data: {
-                    labels,
-                    datasets: [{
-                        label: 'Total Times Used',
-                        data: values,
-                        backgroundColor: 'rgba(75,192,192,0.6)'
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            ticks: { precision: 0 }
-                        }
-                    }
-                }
-            })
-        } catch (err) {
-            message.value = err.response?.data?.message || 'Error occurred'
-            chart_is.value = false
-            console.error(message.value)
-        }
+onMounted(async () => {
+  try {
+    const { data } = await api.get('/user/summary')
+    rows.value = data.summary || []
+    if (!rows.value.length) return
+    await nextTick()
+    chart = barChart(canvas.value, {
+      labels: rows.value.map((r) => r.name || `Lot ${r.lot_id}`),
+      datasets: [{ label: 'Visits', data: rows.value.map((r) => r.used), backgroundColor: css('--sign') }],
     })
+  } catch (err) {
+    error.value = errorMessage(err)
+  }
+})
+onBeforeUnmount(() => chart?.destroy())
+
+const visits = computed(() => (rows.value || []).reduce((n, r) => n + r.used, 0))
+const spent = computed(() => (rows.value || []).reduce((n, r) => n + (r.spent || 0), 0))
 </script>
 
 <template>
-    <div class="container mt-4">
-        <nav class="nav flex-column flex-lg-row mb-4 bg-light p-3">
-            <router-link class="nav-link" to="/user/home">Home</router-link>
-            <router-link class="nav-link active" to="/user/summary">Summary</router-link>
-            <router-link class="nav-link" to="/logout">Logout</router-link>
-            <router-link class="nav-link" :to="`/${role}/edit_profile`">Edit Profile</router-link>
-        </nav>
-        <div v-if="message" class="alert alert-danger" role="alert">
-            {{ message }}
-        </div>
-        <div v-if="chart_is">
-            <h3 class="mb-3">Parking Usage Summary</h3>
-            <canvas ref="chartCanvas"></canvas>
-        </div>
-        <div v-else class="alert alert-info" role="alert">
-            {{ message }}
-        </div>
-    </div>
+  <AppShell eyebrow="Driver" title="My summary" lead="Where you've parked, counting finished bookings.">
+    <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
+    <template v-if="rows">
+      <div v-if="!rows.length" class="panel empty">
+        <strong>No finished bookings yet</strong>Release a spot after parking and it shows up here.
+        <div style="margin-top: 14px"><router-link to="/user/home" class="btn btn-primary">Find a spot</router-link></div>
+      </div>
+      <template v-else>
+        <dl class="tally">
+          <div><dt>Visits</dt><dd class="num">{{ visits }}</dd></div>
+          <div><dt>Lots used</dt><dd class="num">{{ rows.length }}</dd></div>
+          <div><dt>Spent</dt><dd class="num">{{ rupees(spent) }}</dd></div>
+        </dl>
+        <section class="panel">
+          <h2 class="section-title">Visits by lot</h2>
+          <div class="chart"><canvas ref="canvas" role="img" aria-label="Visits per lot" /></div>
+        </section>
+      </template>
+    </template>
+  </AppShell>
 </template>
 
 <style scoped>
-.nav-link {
-    color: #007bff;
-    padding: 0.5rem 1rem;
-}
-.nav-link:hover {
-    color: #0056b3;
-    background-color: #f8f9fa;
-}
-.nav-link.active {
-    color: #ffffff;
-    background-color: #007bff;
-    border-radius: 0.25rem;
-}
+.tally { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0 0 16px; }
+.tally div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; }
+.tally dt { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.tally dd { margin: 2px 0 0; font-size: 26px; font-weight: 600; }
+.chart { position: relative; height: 300px; }
 </style>

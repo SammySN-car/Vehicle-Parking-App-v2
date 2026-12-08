@@ -1,73 +1,66 @@
 <script setup>
-    import axios from 'axios'
-    import { ref } from 'vue'
-    import { useRouter } from 'vue-router'
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
+import api, { errorMessage } from '@/api'
+import AuthLayout from './AuthLayout.vue'
 
-    const form = ref({
-        full_name: '',
-        email_id: '',
-        password: '',
-        pincode: '',
-        address: ''
-    })
-    const message = ref('')
-    const router = useRouter()
+const form = ref({ full_name: '', email_id: '', password: '', address: '', pincode: '' })
+const error = ref('')
+const busy = ref(false)
+const router = useRouter()
 
-    const register = async () => {
-        try {
-            const pat = await axios.post('http://localhost:5000/register', form.value)
-            message.value = pat.data.message
-            router.push('/')
-        } catch (err) {
-            message.value = err.response?.data?.message || 'Error occurred'
-        }
-    }
+const register = async () => {
+  error.value = ''
+  if (!/^\d{6}$/.test(form.value.pincode)) {
+    error.value = 'Enter a 6-digit pincode.'
+    return
+  }
+  busy.value = true
+  try {
+    await api.post('/register', form.value)
+    router.push({ name: 'login', query: { registered: '1' } })
+  } catch (err) {
+    error.value = err.response?.status === 409 ? err.response.data.message.replace('User already exist', 'An account with this email already exists.') : errorMessage(err)
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <template>
-    <div class="container mt-5">
-        <div class="row justify-content-center">
-            <div class="col-md-6">
-                <h3 class="text-center mb-4">Register</h3>
-                <div v-if="message" class="alert" :class="message.includes('success') ? 'alert-success' : 'alert-danger'" role="alert">
-                    {{ message }}
-                </div>
-                <form @submit.prevent="register">
-                    <div class="mb-3">
-                        <label for="full_name" class="form-label">Full Name</label>
-                        <input type="text" class="form-control" id="full_name" name="full_name" v-model="form.full_name" required placeholder="Enter your full name">
-                    </div>
-                    <div class="mb-3">
-                        <label for="email_id" class="form-label">Email</label>
-                        <input type="email" class="form-control" id="email_id" name="email_id" v-model="form.email_id" required placeholder="Enter your email">
-                    </div>
-                    <div class="mb-3">
-                        <label for="password" class="form-label">Password</label>
-                        <input type="password" class="form-control" id="password" name="password" v-model="form.password" required placeholder="Enter your password">
-                    </div>
-                    <div class="mb-3">
-                        <label for="address" class="form-label">Address</label>
-                        <input type="text" class="form-control" id="address" name="address" v-model="form.address" required placeholder="Enter your address">
-                    </div>
-                    <div class="mb-3">
-                        <label for="pincode" class="form-label">Pincode</label>
-                        <input type="text" class="form-control" id="pincode" name="pincode" v-model="form.pincode" required placeholder="Enter your pincode">
-                    </div>
-                    <button type="submit" class="btn btn-primary w-100">Register</button>
-                </form>
-                <div class="text-center mt-3">
-                    <p>Already have an account? <router-link to="/" class="link-primary">Login here</router-link></p>
-                </div>
-            </div>
-        </div>
-    </div>
+  <AuthLayout title="Create an account" lead="You'll use it to book and release spots.">
+    <form @submit.prevent="register">
+      <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
+      <label class="field">
+        <span class="field-label">Full name</span>
+        <input v-model.trim="form.full_name" class="input" autocomplete="name" required />
+      </label>
+      <label class="field">
+        <span class="field-label">Email</span>
+        <input v-model.trim="form.email_id" class="input" type="email" autocomplete="email" required />
+      </label>
+      <label class="field">
+        <span class="field-label">Password</span>
+        <input v-model="form.password" class="input" type="password" autocomplete="new-password" minlength="4" required />
+      </label>
+      <label class="field">
+        <span class="field-label">Address</span>
+        <input v-model.trim="form.address" class="input" autocomplete="street-address" required />
+      </label>
+      <label class="field">
+        <span class="field-label">Pincode</span>
+        <input v-model.trim="form.pincode" class="input num" inputmode="numeric" maxlength="6" autocomplete="postal-code" required />
+      </label>
+      <button type="submit" class="btn btn-primary btn-block submit" :disabled="busy">
+        {{ busy ? 'Creating…' : 'Create account' }}
+      </button>
+    </form>
+    <p class="switch">Already have an account? <router-link to="/">Sign in</router-link></p>
+  </AuthLayout>
 </template>
 
 <style scoped>
-.link-primary {
-    text-decoration: none;
-}
-.link-primary:hover {
-    text-decoration: underline;
-}
+form .notice { margin: 0 0 14px; }
+.submit { margin-top: 20px; }
+.switch { margin-top: 20px; color: var(--muted); }
 </style>

@@ -6,3 +6,5 @@ celerybeat-schedule*
 exports/
 __pycache__/
 *.pyc
+dist/
+.pytest_cache/

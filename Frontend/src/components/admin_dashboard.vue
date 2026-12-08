@@ -1,81 +1,88 @@
 <script setup>
-    import { onMounted, ref } from 'vue'
-    import axios from 'axios'
-    import { useRouter } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
+import api, { errorMessage } from '@/api'
+import { rupees } from '@/session'
+import AppShell from './AppShell.vue'
+import BayMap from './BayMap.vue'
 
-    const router = useRouter()
-    const token = localStorage.getItem('token')
-    const role = localStorage.getItem('role') || 'admin'
-    const lots = ref([])
-    const error = ref('')
+const lots = ref([])
+const error = ref('')
+const loading = ref(true)
 
-    onMounted(async () => {
-        if (!token) {
-            router.push('/login')
-            return
-        }
-        try {
-            const pat = await axios.get('http://localhost:5000/admin/home', {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            })
-            lots.value = pat.data.all_lot
-        } catch (err) {
-            error.value = err.response?.data?.message || 'Access denied'
-        }
-    })
+onMounted(async () => {
+  try {
+    const { data } = await api.get('/admin/home')
+    lots.value = data.all_lot
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    loading.value = false
+  }
+})
+
+const totals = computed(() => {
+  const spots = lots.value.reduce((n, lot) => n + lot.spots.length, 0)
+  const taken = lots.value.reduce((n, lot) => n + lot.Occupied, 0)
+  return { lots: lots.value.length, spots, taken, free: spots - taken }
+})
 </script>
 
 <template>
-    <div class="container mt-4">
-        <h2 class="mb-3">Welcome to Admin Dashboard</h2>
-        <nav class="nav flex-column flex-lg-row mb-4 bg-light p-3">
-            <router-link class="nav-link active" to="/admin/home">Home</router-link>
-            <router-link class="nav-link" to="/admin/users">Users</router-link>
-            <router-link class="nav-link" to="/admin/search">Search</router-link>
-            <router-link class="nav-link" to="/admin/summary">Summary</router-link>
-            <router-link class="nav-link" to="/logout">Logout</router-link>
-            <router-link class="nav-link" :to="`/${role}/edit_profile`">Edit Profile</router-link>
-        </nav>
-        <div v-if="error" class="alert alert-danger" role="alert">
-            {{ error }}
-        </div>
-        <h3 class="mb-3">Parking Lots</h3>
-        <div v-for="item in lots" :key="item.id" class="card mb-3">
-            <div class="card-body">
-                <h4 class="card-title">Parking {{ item.id }} - {{ item.prime_location_name }}</h4>
-                <p class="card-text">Occupied: {{ item.Occupied }} / {{ item.maximum_number_of_spots }}</p>
-                <router-link :to="`/admin/edit_lot/${item.id}`" class="btn btn-outline-primary btn-sm me-2">Edit</router-link>
-                <router-link :to="`/admin/delete_lot/${item.id}`" class="btn btn-outline-danger btn-sm">Delete</router-link>
-                <p class="mt-2">Spots:</p>
-                <div class="d-flex flex-wrap gap-2">
-                    <router-link v-for="spot in item.spots" :key="spot.id" :to="`/admin/spot/${spot.id}`" class="btn btn-outline-secondary btn-sm">
-                        [{{ spot.status }}-{{ spot.id }}]
-                    </router-link>
-                </div>
-            </div>
-        </div>
-        <hr>
-        <button type="button" class="btn btn-primary" @click="router.push('/admin/add_lot')">Add Lot</button>
+  <AppShell eyebrow="Admin" title="Parking lots" lead="Every lot and its bays. Select a bay to see who is parked there.">
+    <template #actions>
+      <router-link to="/admin/add_lot" class="btn btn-primary">Add a lot</router-link>
+    </template>
+
+    <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
+
+    <dl v-if="lots.length" class="tally" aria-label="Totals">
+      <div><dt>Lots</dt><dd class="num">{{ totals.lots }}</dd></div>
+      <div><dt>Spots</dt><dd class="num">{{ totals.spots }}</dd></div>
+      <div><dt>Free now</dt><dd class="num free">{{ totals.free }}</dd></div>
+      <div><dt>Taken now</dt><dd class="num taken">{{ totals.taken }}</dd></div>
+    </dl>
+
+    <p v-if="loading" class="muted">Loading lots…</p>
+    <div v-else-if="!lots.length && !error" class="panel empty">
+      <strong>No parking lots yet</strong>
+      Add your first lot to create its spots.
+      <div style="margin-top: 14px"><router-link to="/admin/add_lot" class="btn btn-primary">Add a lot</router-link></div>
     </div>
+
+    <article v-for="lot in lots" :key="lot.id" class="panel lot">
+      <header class="lot-head">
+        <div>
+          <p class="eyebrow">Lot {{ lot.id }} · {{ lot.pincode }}</p>
+          <h2 class="section-title">{{ lot.prime_location_name }}</h2>
+          <p class="muted addr">{{ lot.address }}</p>
+        </div>
+        <div class="lot-meta">
+          <span class="price num">{{ rupees(lot.price) }}<small>/hour</small></span>
+          <span class="status status-free">{{ lot.Available }} free</span>
+          <span class="status status-taken">{{ lot.Occupied }} taken</span>
+        </div>
+      </header>
+      <BayMap :spots="lot.spots" :link-to="(spot) => `/admin/spot/${spot.id}`" />
+      <div class="actions lot-actions">
+        <router-link :to="`/admin/edit_lot/${lot.id}`" class="btn btn-secondary btn-sm">Edit lot</router-link>
+        <router-link :to="`/admin/delete_lot/${lot.id}`" class="btn btn-danger btn-sm">Delete lot</router-link>
+      </div>
+    </article>
+  </AppShell>
 </template>
 
 <style scoped>
-.nav-link {
-    color: #007bff;
-    padding: 0.5rem 1rem;
-}
-.nav-link:hover {
-    color: #0056b3;
-    background-color: #f8f9fa;
-}
-.nav-link.active {
-    color: #ffffff;
-    background-color: #007bff;
-    border-radius: 0.25rem;
-}
-.card {
-    border-radius: 0.5rem;
-}
+.tally { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 0 0 20px; }
+.tally div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; }
+.tally dt { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.tally dd { margin: 2px 0 0; font-size: 26px; font-weight: 600; }
+.tally .free { color: var(--free); } .tally .taken { color: var(--taken); }
+.lot + .lot { margin-top: 16px; }
+.lot-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.lot-head .section-title { margin: 0; }
+.addr { margin: 2px 0 0; font-size: 14px; }
+.lot-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.price { font-size: 18px; font-weight: 600; }
+.price small { font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 2px; }
+.lot-actions { margin-top: 14px; }
 </style>

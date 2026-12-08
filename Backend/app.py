@@ -1,4 +1,4 @@
-﻿from flask import Flask
+from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
 from flask_cors import CORS
 from flask_restful import Api
@@ -28,7 +28,8 @@ app.config['JWT_HEADER_NAME'] = 'Authorization'
 app.config['JWT_HEADER_TYPE'] = 'Bearer'
 jwt=JWTManager(app)
 
-db_path = os.path.join(os.path.dirname(__file__), 'data', 'parking.db')
+# PARKING_DB_PATH lets tests use a throwaway database.
+db_path = os.getenv('PARKING_DB_PATH') or os.path.join(os.path.dirname(__file__), 'data', 'parking.db')
 os.makedirs(os.path.dirname(db_path), exist_ok=True)  # ensure the folder exists
 
 app.config['SQLALCHEMY_DATABASE_URI'] = f'sqlite:///{db_path}'
@@ -39,7 +40,7 @@ from Backend.models.database import Users,ParkingLot,ParkingSpot,ReserveParkingS
 
 with app.app_context():
     db.create_all()
-    print("âœ… DB created")
+    print("DB ready")
     if not Users.query.filter_by(role='admin').first():
         passwor='admin'
         adm=Users(
@@ -52,7 +53,7 @@ with app.app_context():
         )
         db.session.add(adm)
         db.session.commit()
-        print("âœ… Admin user created")
+        print("Admin user created")
 from Backend.routes.auth import Register,Login
 from Backend.routes.admin_lot import AddLot,EditLot,DeleteLot,ViewLots
 from Backend.routes.admin_search import AdminSearch
