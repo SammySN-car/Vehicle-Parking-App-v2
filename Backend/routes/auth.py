@@ -5,6 +5,7 @@ from werkzeug.security import generate_password_hash,check_password_hash
 import datetime
 from flask_jwt_extended import create_access_token
 from Backend.models.database import Users
+from sqlalchemy.exc import IntegrityError
 
 class Register(Resource):
     def post(self):
@@ -27,7 +28,12 @@ class Register(Resource):
             full_name=full_name,email_id=email_id,password=hashed_password,address=address,pincode=pincode
         )
         db.session.add(uses)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            # full_name is unique in the schema; report it instead of a 500.
+            db.session.rollback()
+            return {'message':'That name is already registered; add a middle name or initial'},409
 
         return {'message':'registered successfully'},201
     

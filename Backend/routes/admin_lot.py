@@ -4,6 +4,7 @@ from flask_jwt_extended import jwt_required
 from Backend.utils.db import db
 from Backend.models.database import ParkingLot,ParkingSpot
 from Backend.utils.jwt_utils import admin_required
+from Backend.utils.redis_client import forget_summaries
 from sqlalchemy import text
 
 class AddLot(Resource):
@@ -30,13 +31,14 @@ class AddLot(Resource):
         db.session.add(lot)
         db.session.flush()
 
-        for _ in range(maximum_number_of_spots):
+        for _ in range(int(maximum_number_of_spots)):
             spot=ParkingSpot(
                 lot_id=lot.id
             )
             db.session.add(spot)
         
         db.session.commit()
+        forget_summaries()
 
         return {'message':'lot added successfully'},201
     
@@ -56,6 +58,9 @@ class EditLot(Resource):
         
 
         lot=ParkingLot.query.get(lot_id)
+        if not lot:
+            return {'message':'Parking lot not found'},404
+        maximum_number_of_spots=int(maximum_number_of_spots)
         lots=lot.maximum_number_of_spots
         lot.prime_location_name=prime_location_name
         lot.price=price
@@ -77,12 +82,15 @@ class EditLot(Resource):
             else:
                 return {'message':'Free up spot first to delete'},409
         db.session.commit()
+        forget_summaries()
         return {'message':'changes have been made successfully'},200
     
     @jwt_required()
     @admin_required
     def get(self,lot_id):
         lot=ParkingLot.query.get(lot_id)
+        if not lot:
+            return {'message':'Parking lot not found'},404
         lot_details={'prime_location_name':lot.prime_location_name,'price':lot.price,'address':lot.address,'pincode':lot.pincode,'maximum_number_of_spots':lot.maximum_number_of_spots}
         return {'message':"here are the details",'lot_details':lot_details},200
     
@@ -95,8 +103,11 @@ class DeleteLot(Resource):
         if count>0:
             return {'message':'Cannot delete because all spots are not available'},409
         obj=ParkingLot.query.filter_by(id=lot_id).first()
+        if not obj:
+            return {'message':'Parking lot not found'},404
         db.session.delete(obj)
         db.session.commit()
+        forget_summaries()
         return {'message':'lot deleted successfully'},200
 
 class ViewLots(Resource):

@@ -11,5 +11,4 @@ class AdminUser(Resource):
     def get(self):
         us=(db.session.query(Users.id,Users.email_id,Users.full_name,Users.address,Users.pincode).filter(Users.role!='admin').all())
         users = [{'id':user.id,'email_id':user.email_id,'full_name':user.full_name,'address':user.address,'pincode':user.pincode} for user in us]
-        print(us,users)
         return {"message":"Here are the details","users":users},200

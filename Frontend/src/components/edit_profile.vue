@@ -1,87 +1,72 @@
 <script setup>
-    import { onMounted, ref } from 'vue'
-    import { useRoute, useRouter } from 'vue-router'
-    import axios from 'axios'
+import { onMounted, ref } from 'vue'
+import api, { errorMessage } from '@/api'
+import { session } from '@/session'
+import AppShell from './AppShell.vue'
 
-    const form = ref({
-        full_name: '',
-        address: '',
-        pincode: '',
-        password: ''
-    })
-    const token = localStorage.getItem('token')
-    const route = useRoute()
-    const router = useRouter()
-    const role = localStorage.getItem('role')
-    const message = ref('')
+const role = session().role
+const form = ref({ full_name: '', address: '', pincode: '', password: '' })
+const email = ref('')
+const error = ref('')
+const saved = ref(false)
+const busy = ref(false)
 
-    onMounted(async () => {
-        try {
-            const pat = await axios.get(`http://localhost:5000/${role}/edit_profile`, {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            })
-            form.value.full_name = pat.data.user_details.full_name
-            form.value.address = pat.data.user_details.address
-            form.value.pincode = pat.data.user_details.pincode
-        } catch (err) {
-            message.value = err.response?.data?.message || 'Error occurred'
-        }
-    })
+onMounted(async () => {
+  try {
+    const { data } = await api.get(`/${role}/edit_profile`)
+    const d = data.user_details
+    form.value = { full_name: d.full_name, address: d.address, pincode: d.pincode, password: '' }
+    email.value = d.email_id || ''
+  } catch (err) {
+    error.value = errorMessage(err)
+  }
+})
 
-    const Edit_profile = async () => {
-        try {
-            await axios.put(`http://localhost:5000/${role}/edit_profile`, form.value, {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            })
-            router.push(`/${role}/home`)
-        } catch (err) {
-            message.value = err.response?.data?.message || 'Error occurred'
-        }
-    }
+const save = async () => {
+  error.value = ''
+  saved.value = false
+  busy.value = true
+  try {
+    await api.put(`/${role}/edit_profile`, form.value)
+    form.value.password = ''
+    saved.value = true
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <template>
-    <div class="container mt-5">
-        <div class="row justify-content-center">
-            <div class="col-md-6">
-                <h2 class="text-center mb-4">Edit Profile</h2>
-                <div v-if="message" class="alert alert-danger" role="alert">
-                    {{ message }}
-                </div>
-                <form @submit.prevent="Edit_profile">
-                    <div class="mb-3">
-                        <label for="full_name" class="form-label">Full Name</label>
-                        <input type="text" class="form-control" id="full_name" name="full_name" v-model="form.full_name" required placeholder="Enter your full name">
-                    </div>
-                    <div class="mb-3">
-                        <label for="address" class="form-label">Address</label>
-                        <input type="text" class="form-control" id="address" name="address" v-model="form.address" required placeholder="Enter your address">
-                    </div>
-                    <div class="mb-3">
-                        <label for="pincode" class="form-label">Pincode</label>
-                        <input type="number" class="form-control" id="pincode" name="pincode" v-model.number="form.pincode" required placeholder="Enter your pincode">
-                    </div>
-                    <div class="mb-3">
-                        <label for="password" class="form-label">Password</label>
-                        <input type="password" class="form-control" id="password" name="password" v-model="form.password" required placeholder="Enter your password">
-                    </div>
-                    <button type="submit" class="btn btn-primary w-100">Update</button>
-                </form>
-                <button type="button" class="btn btn-secondary w-100 mt-3" @click="router.push(`/${role}/home`)">Back to Dashboard</button>
-            </div>
-        </div>
-    </div>
+  <AppShell eyebrow="Account" title="Profile" :lead="email">
+    <form class="panel profile" @submit.prevent="save">
+      <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
+      <p v-if="saved" class="notice notice-ok" role="status">Profile saved.</p>
+      <label class="field">
+        <span class="field-label">Full name</span>
+        <input v-model.trim="form.full_name" class="input" autocomplete="name" required />
+      </label>
+      <label class="field">
+        <span class="field-label">Address</span>
+        <input v-model.trim="form.address" class="input" autocomplete="street-address" required />
+      </label>
+      <label class="field">
+        <span class="field-label">Pincode</span>
+        <input v-model.number="form.pincode" class="input num" type="number" autocomplete="postal-code" required />
+      </label>
+      <label class="field">
+        <span class="field-label">New password</span>
+        <input v-model="form.password" class="input" type="password" autocomplete="new-password" />
+        <span class="field-hint">Leave empty to keep your current password.</span>
+      </label>
+      <button type="submit" class="btn btn-primary submit" :disabled="busy">{{ busy ? 'Saving…' : 'Save profile' }}</button>
+    </form>
+  </AppShell>
 </template>
 
 <style scoped>
-.link-primary {
-    text-decoration: none;
-}
-.link-primary:hover {
-    text-decoration: underline;
-}
+.profile { max-width: 520px; }
+.profile .notice { margin: 0 0 14px; }
+.submit { margin-top: 20px; }
 </style>

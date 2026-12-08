@@ -15,16 +15,16 @@ class EditProfile(Resource):
         address=data.get('address')
         pincode=data.get('pincode')
 
-        if not all([full_name,password,address,pincode]):
+        # The password is optional: leaving it empty keeps the current one.
+        if not all([full_name,address,pincode]):
             return {'message':'Fill all details'},400
-        
-        hashed_password=generate_password_hash(password)
 
         userd=Users.query.get(user_id)
         userd.full_name=full_name
         userd.address=address
         userd.pincode=pincode
-        userd.password=hashed_password
+        if password:
+            userd.password=generate_password_hash(password)
         db.session.commit()
 
         return {'message':'details have been updated'},200
@@ -34,6 +34,6 @@ class EditProfile(Resource):
         user_id=get_jwt_identity()
 
         userd=Users.query.get(user_id)
-        user_details={'full_name':userd.full_name,'address':userd.address,'pincode':userd.pincode}
+        user_details={'full_name':userd.full_name,'email_id':userd.email_id,'address':userd.address,'pincode':userd.pincode}
 
         return{"message":"here are the details",'user_details':user_details},200

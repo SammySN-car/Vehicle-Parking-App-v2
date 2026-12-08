@@ -1,86 +1,78 @@
 <script setup>
-    import axios from 'axios'
-    import { onMounted, ref } from 'vue'
-    import { useRoute, useRouter } from 'vue-router'
-    const route = useRoute()
-    const router = useRouter()
-    const reservation_id = parseInt(route.params.reservation_id)
-    const token = localStorage.getItem('token')
-    const message = ref('')
-    const reservation = ref({
-        'leaving_timestamp': '',
-        'parking_cost': ''
-    })
-    const reserve = ref({
-        vehicle_number: '',
-        parking_timestamp: '',
-        spot_id: ''
-    })
+import { onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import api, { errorMessage } from '@/api'
+import { formatTime, rupees } from '@/session'
+import AppShell from './AppShell.vue'
 
-    onMounted(async () => {
-        try {
-            const pat = await axios.get(`http://localhost:5000/user/release/${reservation_id}`, {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            })
-            reservation.value.leaving_timestamp = pat.data.leaving_timestamp
-            reservation.value.parking_cost = pat.data.parking_cost
-            reserve.value.parking_timestamp = pat.data.reservation.parking_timestamp
-            reserve.value.vehicle_number = pat.data.reservation.vehicle_number
-            reserve.value.spot_id = pat.data.reservation.spot_id
-        } catch (err) {
-            message.value = err.response?.data?.message || 'Error occurred'
-        }
-    })
-    const UserRelease = async () => {
-        try {
-            await axios.post(`http://localhost:5000/user/release/${reservation_id}`, reservation.value, {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            })
-            message.value = 'Released successful'
-            setTimeout(() => { router.push('/user/home') }, 3000)
-        } catch (err) {
-            message.value = err.response?.data?.message || 'Error occurred'
-        }
-    }
+const route = useRoute()
+const router = useRouter()
+const reservationId = Number(route.params.reservation_id)
+const info = ref(null)
+const error = ref('')
+const busy = ref(false)
+const paid = ref(null)
+
+onMounted(async () => {
+  try {
+    const { data } = await api.get(`/user/release/${reservationId}`)
+    info.value = data
+  } catch (err) {
+    error.value = errorMessage(err)
+  }
+})
+
+const release = async () => {
+  error.value = ''
+  busy.value = true
+  try {
+    const { data } = await api.post(`/user/release/${reservationId}`, {})
+    paid.value = data.parking_cost
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <template>
-    <div class="container mt-5">
-        <div class="row justify-content-center">
-            <div class="col-md-6">
-                <h2 class="text-center mb-4">Release Slot</h2>
-                <div v-if="message" class="alert" :class="message.includes('success') ? 'alert-success' : 'alert-danger'" role="alert">
-                    {{ message }}
-                </div>
-                <form @submit.prevent="UserRelease">
-                    <div class="mb-3">
-                        <label for="spot_id" class="form-label">Spot ID</label>
-                        <input type="number" class="form-control" id="spot_id" name="spot_id" v-model="reserve.spot_id" readonly required>
-                    </div>
-                    <div class="mb-3">
-                        <label for="vehicle_number" class="form-label">Vehicle Number</label>
-                        <input type="text" class="form-control" id="vehicle_number" name="vehicle_number" v-model="reserve.vehicle_number" readonly required>
-                    </div>
-                    <div class="mb-3">
-                        <label for="parking_timestamp" class="form-label">Parking Timestamp</label>
-                        <input type="text" class="form-control" id="parking_timestamp" name="parking_timestamp" v-model="reserve.parking_timestamp" readonly required>
-                    </div>
-                    <div class="mb-3">
-                        <label for="leaving_timestamp" class="form-label">Leaving Timestamp</label>
-                        <input type="text" class="form-control" id="leaving_timestamp" name="leaving_timestamp" v-model="reservation.leaving_timestamp" readonly required>
-                    </div>
-                    <div class="mb-3">
-                        <label for="parking_cost" class="form-label">Parking Cost</label>
-                        <input type="text" class="form-control" id="parking_cost" name="parking_cost" v-model="reservation.parking_cost" readonly required>
-                    </div>
-                    <button type="submit" class="btn btn-primary w-100">Release</button>
-                </form>
-                <button type="button" class="btn btn-secondary w-100 mt-3" @click="router.push('/user/home')">Back</button>
-            </div>
-        </div>
+  <AppShell eyebrow="Release" title="Leave and pay">
+    <template #actions><router-link to="/user/home" class="btn btn-secondary">Back</router-link></template>
+    <p v-if="error" class="notice notice-error" role="alert" style="margin-bottom: 16px">{{ error }}</p>
+
+    <div v-if="info" class="panel receipt">
+      <div class="receipt-head">
+        <span class="plate">{{ info.reservation.vehicle_number }}</span>
+        <span class="muted">{{ info.reservation.prime_location_name }} · spot <span class="num">{{ info.reservation.spot_id }}</span></span>
+      </div>
+      <dl class="lines">
+        <div><dt>Parked</dt><dd class="num">{{ formatTime(info.reservation.parking_timestamp) }}</dd></div>
+        <div><dt>Leaving</dt><dd class="num">{{ formatTime(info.leaving_timestamp) }}</dd></div>
+        <div v-if="info.hours"><dt>Billed hours</dt><dd class="num">{{ info.hours }} × {{ rupees(info.reservation.price) }}</dd></div>
+        <div class="total"><dt>{{ paid !== null || info.reservation.leaving_timestamp ? 'Paid' : 'To pay' }}</dt><dd class="num">{{ rupees(paid ?? info.parking_cost) }}</dd></div>
+      </dl>
+
+      <template v-if="paid !== null">
+        <p class="notice notice-ok" role="status">Released. The bay is free for the next car.</p>
+        <router-link to="/user/home" class="btn btn-primary">Done</router-link>
+      </template>
+      <p v-else-if="info.reservation.leaving_timestamp" class="notice">This booking was already released.</p>
+      <button v-else type="button" class="btn btn-primary btn-block" :disabled="busy" @click="release">
+        {{ busy ? 'Releasing…' : `Release and pay ${rupees(info.parking_cost)}` }}
+      </button>
     </div>
+  </AppShell>
 </template>
+
+<style scoped>
+.receipt { max-width: 480px; }
+.receipt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+.lines { margin: 0 0 20px; border-top: 1px dashed var(--line-strong); }
+.lines div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--line-strong); }
+.lines dt { color: var(--muted); }
+.lines dd { margin: 0; font-weight: 600; }
+.lines .total dt { color: var(--ink); font-weight: 600; }
+.lines .total dd { font-size: 22px; }
+.notice { margin-bottom: 14px; }
+</style>
