@@ -212,3 +212,27 @@ def test_csv_export_writes_utf8_and_replaces_atomically(client, admin, monkeypat
         pass
     assert target.read_bytes() == good
     assert sorted(p.name for p in tmp_path.iterdir()) == [target.name]
+
+
+def test_monthly_report_names_the_most_visited_lot_and_escapes_html(client, admin, monkeypatch):
+    from datetime import datetime, timedelta
+
+    from Backend.app import mail
+    from Backend.tasks.user_task import monthly_reminders
+    rarely = make_lot(client, admin, name='Rarely')
+    often = make_lot(client, admin, name='<b>Often</b>')
+    user = make_user(client, '<i>Asha</i>', 'asha@example.com')
+    for lot, plate in ((rarely, 'A1'), (often, 'B1'), (often, 'B2')):
+        _book_and_release(client, user, lot, plate)
+    last_month = (datetime.today().replace(day=1) - timedelta(days=1)).strftime('%Y-%m-15 10:00:00')
+    with app.app_context():
+        db.session.execute(text('UPDATE Reserve_parking_spot SET parking_timestamp=:t'), {'t': last_month})
+        db.session.commit()
+    sent = []
+    monkeypatch.setattr(mail, 'send', sent.append)
+
+    assert monthly_reminders()['count'] == 1
+    html = sent[0].html
+    assert '&lt;b&gt;Often&lt;/b&gt;' in html and '<b>Often' not in html
+    assert '&lt;i&gt;Asha&lt;/i&gt;' in html
+    assert 'Total Reservations:</strong> 3' in html

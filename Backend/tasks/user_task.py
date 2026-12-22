@@ -7,6 +7,7 @@ import os
 import tempfile
 from datetime import datetime,date,timedelta
 from flask_mail import Message
+from markupsafe import escape
 from sqlalchemy import func,not_,distinct
 
 log=logging.getLogger(__name__)
@@ -48,15 +49,26 @@ def monthly_reminders():
         first_day=datetime.today().replace(day=1)
         last_day=first_day-timedelta(days=1)
         previous_month=last_day.strftime('%Y-%m')
-        use=(db.session.query(ReserveParkingSpot.user_id,Users.email_id,Users.full_name).join(Users,ReserveParkingSpot.user_id==Users.id).filter(func.strftime('%Y-%m', ReserveParkingSpot.parking_timestamp) == previous_month).distinct(ReserveParkingSpot.user_id).all())
+        in_month=func.strftime('%Y-%m',ReserveParkingSpot.parking_timestamp)==previous_month
+        use=(db.session.query(ReserveParkingSpot.user_id,Users.email_id,Users.full_name)
+             .join(Users,ReserveParkingSpot.user_id==Users.id)
+             .filter(in_month).distinct().order_by(ReserveParkingSpot.user_id).all())
         user_list=[{'user_id':user_id,'email_id':email_id,'full_name':full_name} for user_id,email_id,full_name in use]
         if not user_list:
             return 'no reservation last month'
         for user in user_list:
-            lott=(db.session.query(ReserveParkingSpot.lot_id,ParkingLot.prime_location_name,ParkingLot.address,func.count().label('total')).join(ParkingLot,ReserveParkingSpot.lot_id==ParkingLot.id).filter(func.strftime('%Y-%m', ReserveParkingSpot.parking_timestamp) == previous_month,ReserveParkingSpot.user_id==user['user_id']).group_by(ReserveParkingSpot.lot_id).first())
-            lot={'lot_id':lott[0],'prime_location_name':lott[1],'address':lott[2],'total':lott[3]}
-            count=ReserveParkingSpot.query.filter(ReserveParkingSpot.user_id==user['user_id'],func.strftime('%Y-%m', ReserveParkingSpot.parking_timestamp) == previous_month).count()
-            cost=db.session.query(func.coalesce(func.sum(ReserveParkingSpot.parking_cost),0)).filter(ReserveParkingSpot.user_id==user['user_id'],func.strftime('%Y-%m', ReserveParkingSpot.parking_timestamp) == previous_month).scalar()
+            mine=(ReserveParkingSpot.user_id==user['user_id'],in_month)
+            # Most visited first; without the ORDER BY this was simply the lowest lot id.
+            lott=(db.session.query(ReserveParkingSpot.lot_id,ParkingLot.prime_location_name,ParkingLot.address,
+                                   func.count().label('total'))
+                  .join(ParkingLot,ReserveParkingSpot.lot_id==ParkingLot.id)
+                  .filter(*mine).group_by(ReserveParkingSpot.lot_id)
+                  .order_by(func.count().desc(),ReserveParkingSpot.lot_id).first())
+            # Names are user/admin input: escape them before they go into the HTML mail.
+            lot={'lot_id':lott[0],'prime_location_name':escape(lott[1]),'address':escape(lott[2]),'total':lott[3]}
+            count,cost=(db.session.query(func.count(),func.coalesce(func.sum(ReserveParkingSpot.parking_cost),0))
+                        .filter(*mine).one())
+            full_name=escape(user['full_name'])
             msg=Message(
                     subject="Monthly Parking Report",
                     sender=app.config['MAIL_USERNAME'],
@@ -65,12 +77,13 @@ def monthly_reminders():
                     <html>
                         <body>
                             <h2 style="color:#2c3e50;">Monthly Parking Report - {previous_month}</h2>
-                            <p>Hi <strong>{user['full_name']}</strong>,</p>
+                            <p>Hi <strong>{full_name}</strong>,</p>
                             <p>Here is a summary of your parking activity last month:</p>
                             <ul>
                                 <li><strong>Total Reservations:</strong> {count}</li>
                                 <li><strong>Total Cost:</strong> ₹{cost}</li>
-                                <li><strong>Most Visited Lot:</strong> {lot['prime_location_name']} {lot['address']}</li>
+                                <li><strong>Most Visited Lot:</strong>
+                                    {lot['prime_location_name']} {lot['address']}</li>
                                 <li><strong>Times Visited:</strong> {lot['total']}</li>
                             </ul>
                             <p style="margin-top:20px;">Thank you for using the Parking App.</p>
@@ -84,7 +97,7 @@ def monthly_reminders():
             except Exception:
                 log.exception('monthly report to %s failed', user['email_id'])
         return {'status': "Monthly reports sent", "count": len(user_list)}
-    
+
 @celery.task
 def export_csv(user_id):
     from Backend.app import app
