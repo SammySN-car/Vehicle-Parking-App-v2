@@ -66,7 +66,10 @@ class EditLot(Resource):
             free=ParkingSpot.query.filter_by(lot_id=lot_id,status='A').count()
             to_remove=lots-maximum_number_of_spots
             if to_remove<=free:
-                for spot in ParkingSpot.query.filter_by(lot_id=lot_id,status='A').limit(to_remove).all():
+                # Drop the highest-numbered free bays so the remaining layout stays put.
+                free_spots=(ParkingSpot.query.filter_by(lot_id=lot_id,status='A')
+                            .order_by(ParkingSpot.id.desc()).limit(to_remove).all())
+                for spot in free_spots:
                     db.session.delete(spot)
             else:
                 db.session.rollback()

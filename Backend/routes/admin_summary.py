@@ -14,15 +14,23 @@ class AdminSummary(Resource):
         cached_d=cache.get(ADMIN_SUMMARY_KEY)
         if cached_d:
             return {'message':'from cache','summary':json.loads(cached_d)}
-        parking_lots=ParkingLot.query.all()
+        # Three grouped queries instead of three per lot. Revenue is keyed on the reservation's
+        # own lot_id, so it survives spots being removed from the lot.
+        counts={}
+        for lot_id,status,n in (db.session.query(ParkingSpot.lot_id,ParkingSpot.status,func.count())
+                                .group_by(ParkingSpot.lot_id,ParkingSpot.status)):
+            counts[(lot_id,status)]=n
+        revenue_by_lot=dict(db.session.query(ReserveParkingSpot.lot_id,func.sum(ReserveParkingSpot.parking_cost))
+                            .filter(ReserveParkingSpot.leaving_timestamp.isnot(None))
+                            .group_by(ReserveParkingSpot.lot_id))
         summary_data=[]
         total_occupied=0
         total_available=0
         total_revenue=0
-        for lot in parking_lots:
-            occupied=ParkingSpot.query.filter_by(lot_id=lot.id,status='O').count()
-            available=ParkingSpot.query.filter_by(lot_id=lot.id,status='A').count()
-            revenue=(db.session.query(func.sum(ReserveParkingSpot.parking_cost)).join(ParkingSpot,ParkingSpot.id==ReserveParkingSpot.spot_id).filter(ParkingSpot.lot_id==lot.id,ReserveParkingSpot.leaving_timestamp.isnot(None)).scalar()) or 0
+        for lot in ParkingLot.query.order_by(ParkingLot.id):
+            occupied=counts.get((lot.id,'O'),0)
+            available=counts.get((lot.id,'A'),0)
+            revenue=revenue_by_lot.get(lot.id) or 0
 
             total_available+=available
             total_occupied+=occupied

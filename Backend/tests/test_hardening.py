@@ -77,3 +77,60 @@ def test_a_vehicle_cannot_be_parked_twice_at_once(client, admin):
     assert client.post(f'/user/book/{lot}', headers=user, json={'vehicle_number': 'MH01 '}).status_code == 409
     client.post(f"/user/release/{first.get_json()['reservation_id']}", headers=user, json={})
     assert client.post(f'/user/book/{lot}', headers=user, json={'vehicle_number': 'MH01'}).status_code == 201
+
+
+def _book_and_release(client, user, lot, plate):
+    rid = client.post(f'/user/book/{lot}', headers=user, json={'vehicle_number': plate}).get_json()['reservation_id']
+    client.post(f'/user/release/{rid}', headers=user, json={})
+    return rid
+
+
+def test_shrinking_a_lot_keeps_booking_history_and_revenue(client, admin):
+    lot = make_lot(client, admin, spots=2)
+    user = make_user(client)
+    rid = _book_and_release(client, user, lot, 'MH01')
+    # Remove both bays, including the one that was used.
+    for spot in client.get('/admin/home', headers=admin).get_json()['all_lot'][0]['spots']:
+        assert client.delete(f"/admin/spot/{spot['id']}", headers=admin).status_code == 200
+
+    history = client.get('/user/home', headers=user).get_json()['released']
+    assert [r['id'] for r in history] == [rid]
+    assert client.get('/admin/summary', headers=admin).get_json()['summary']['total_revenue'] == 40
+    assert client.get('/user/summary', headers=user).get_json()['summary'][0]['spent'] == 40
+    assert client.get('/admin/reservations', headers=admin).get_json()['total'] == 1
+
+
+def test_edit_lot_shrink_removes_the_highest_free_bays_and_keeps_history(client, admin):
+    lot = make_lot(client, admin, spots=3)
+    user = make_user(client)
+    _book_and_release(client, user, lot, 'MH01')
+    before = [s['id'] for s in client.get('/admin/home', headers=admin).get_json()['all_lot'][0]['spots']]
+    res = client.put(f'/admin/edit_lot/{lot}', headers=admin, json={
+        'prime_location_name': 'Central', 'address': 'Main Rd', 'pincode': 400001, 'price': 40,
+        'maximum_number_of_spots': 1})
+    assert res.status_code == 200
+    after = [s['id'] for s in client.get('/admin/home', headers=admin).get_json()['all_lot'][0]['spots']]
+    assert after == before[:1]
+    assert len(client.get('/user/home', headers=user).get_json()['released']) == 1
+
+
+def test_admin_summary_counts_each_lot(client, admin):
+    lot_a = make_lot(client, admin, spots=2, name='A')
+    make_lot(client, admin, spots=3, name='B')
+    user = make_user(client)
+    client.post(f'/user/book/{lot_a}', headers=user, json={'vehicle_number': 'KA01'})
+    summary = client.get('/admin/summary', headers=admin).get_json()['summary']
+    assert summary['names'] == ['A', 'B']
+    assert summary['occupiedity'] == [1, 0] and summary['availablety'] == [1, 3]
+    assert summary['total_available'] == 4 and summary['total_occupied'] == 1
+
+
+def test_deleting_a_lot_still_removes_its_spots_and_reservations(client, admin):
+    lot = make_lot(client, admin, spots=2)
+    user = make_user(client)
+    _book_and_release(client, user, lot, 'MH01')
+    assert client.delete(f'/admin/delete_lot/{lot}', headers=admin).status_code == 200
+    with app.app_context():
+        left = [db.session.execute(text(f'SELECT COUNT(*) FROM {t}')).scalar()
+                for t in ('Parking_spot', 'Reserve_parking_spot')]
+    assert left == [0, 0]
