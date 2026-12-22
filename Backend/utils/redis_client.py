@@ -1,3 +1,4 @@
+import os
 import time
 
 import redis
@@ -34,9 +35,13 @@ class SafeCache:
     def delete(self, *keys):
         self._call('delete', *keys)
 
+    def ping(self):
+        return bool(self._call('ping'))
 
-cache = SafeCache(redis.Redis(host='localhost', port=6379, db=2, decode_responses=True,
-                              socket_connect_timeout=0.5, socket_timeout=0.5))
+
+cache = SafeCache(redis.Redis.from_url(os.getenv('REDIS_CACHE_URL', 'redis://localhost:6379/2'),
+                                      decode_responses=True,
+                                      socket_connect_timeout=0.5, socket_timeout=0.5))
 
 ADMIN_SUMMARY_KEY = 'admin_summary'
 

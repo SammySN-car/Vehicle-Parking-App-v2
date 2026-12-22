@@ -29,6 +29,9 @@ class ParkingSpot(db.Model):
     id=db.Column(db.Integer,primary_key=True,autoincrement=True)
     lot_id=db.Column(db.Integer,db.ForeignKey('Parking_lot.id',ondelete='CASCADE'),nullable=False)
     status=db.Column(db.String,db.CheckConstraint("status in ('A','O')"),nullable=False,default='A')
+
+    # Booking and every summary look up a lot's free/taken spots.
+    __table_args__=(db.Index('ix_spot_lot_status','lot_id','status'),)
     
     reservations=db.relationship('ReserveParkingSpot',backref='spot',cascade='all,delete')
 
@@ -42,3 +45,9 @@ class ReserveParkingSpot(db.Model):
     leaving_timestamp=db.Column(db.String)
     parking_cost=db.Column(db.Integer)
     vehicle_number=db.Column(db.String)
+
+    __table_args__=(
+        db.Index('ix_reservation_user','user_id'),
+        db.Index('ix_reservation_spot_open','spot_id','leaving_timestamp'),
+        db.Index('ix_reservation_lot','lot_id'),
+    )

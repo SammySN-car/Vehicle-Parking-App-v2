@@ -1,7 +1,16 @@
+import os
+
 from celery import Celery
 from celery.schedules import crontab
+from dotenv import load_dotenv
+
+load_dotenv()
+
 def make_celery():
-    return Celery('parking_app',broker="redis://localhost:6379/0",backend='redis://localhost:6379/1',include=['Backend.tasks.user_task'])
+    return Celery('parking_app',
+                  broker=os.getenv('CELERY_BROKER_URL', 'redis://localhost:6379/0'),
+                  backend=os.getenv('CELERY_RESULT_BACKEND', 'redis://localhost:6379/1'),
+                  include=['Backend.tasks.user_task'])
 
 celery=make_celery()
 celery.conf.timezone='Asia/Kolkata'
