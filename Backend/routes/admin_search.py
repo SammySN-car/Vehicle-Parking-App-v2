@@ -1,7 +1,6 @@
 from flask_restful import Resource
-from flask import request
+from Backend.utils.http import json_body
 from flask_jwt_extended import jwt_required
-from Backend.utils.db import db
 from Backend.utils.jwt_utils import admin_required
 from Backend.models.database import ParkingLot,ParkingSpot,Users
 
@@ -10,7 +9,7 @@ class AdminSearch(Resource):
     @jwt_required()
     @admin_required
     def post(self):
-        data=request.get_json()
+        data=json_body()
         search_by=data.get('search_by')
         search_term=data.get('search_term')
 
@@ -26,6 +25,10 @@ class AdminSearch(Resource):
             else:
                 return {'message':'user not found'},404
         elif search_by=='prime_location_name':
+            search_term=str(search_term or '').strip()
+            if not search_term:
+                # A missing term used to search for the text 'None'.
+                return {'message':'Enter a location to search for'},400
             lots=ParkingLot.query.filter(ParkingLot.prime_location_name.ilike(f"%{search_term}%")).all()
             if lots:
                 results=[]

@@ -2,7 +2,6 @@
 import { useRouter } from 'vue-router'
 import { clearSession } from '@/session'
 
-// Clear every key (the old version left the role and id behind) and go to sign-in.
 clearSession()
 useRouter().replace('/')
 </script>

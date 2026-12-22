@@ -29,8 +29,14 @@ class ParkingSpot(db.Model):
     id=db.Column(db.Integer,primary_key=True,autoincrement=True)
     lot_id=db.Column(db.Integer,db.ForeignKey('Parking_lot.id',ondelete='CASCADE'),nullable=False)
     status=db.Column(db.String,db.CheckConstraint("status in ('A','O')"),nullable=False,default='A')
-    
-    reservations=db.relationship('ReserveParkingSpot',backref='spot',cascade='all,delete')
+
+    # Booking and every summary look up a lot's free/taken spots. AUTOINCREMENT stops SQLite
+    # from reusing a removed spot's id (new databases only; create_all does not alter tables).
+    __table_args__=(db.Index('ix_spot_lot_status','lot_id','status'),{'sqlite_autoincrement':True})
+
+    # Removing a spot (shrinking a lot) must keep its past reservations: they are the users'
+    # history and the lot's revenue. passive_deletes='all' leaves those rows untouched.
+    reservations=db.relationship('ReserveParkingSpot',backref='spot',passive_deletes='all')
 
 class ReserveParkingSpot(db.Model):
     __tablename__='Reserve_parking_spot'
@@ -42,3 +48,9 @@ class ReserveParkingSpot(db.Model):
     leaving_timestamp=db.Column(db.String)
     parking_cost=db.Column(db.Integer)
     vehicle_number=db.Column(db.String)
+
+    __table_args__=(
+        db.Index('ix_reservation_user','user_id'),
+        db.Index('ix_reservation_spot_open','spot_id','leaving_timestamp'),
+        db.Index('ix_reservation_lot','lot_id'),
+    )

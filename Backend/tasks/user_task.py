@@ -1,39 +1,46 @@
 from Backend.celery_work import celery
 from Backend.utils.db import db
-from Backend.models.database import ParkingLot,ParkingSpot,ReserveParkingSpot,Users
-import csv,os
+from Backend.models.database import ParkingLot,ReserveParkingSpot,Users
+import csv
+import logging
+import os
+import tempfile
 from datetime import datetime,date,timedelta
 from flask_mail import Message
+from markupsafe import escape
 from sqlalchemy import func,not_,distinct
+
+log=logging.getLogger(__name__)
+
+EXPORT_DIR=os.path.abspath(os.path.join(os.path.dirname(__file__), '../../exports'))
 
 @celery.task(name="tasks.user_task.daily_reminders")
 def daily_reminders():
     from Backend.app import app, mail
     with app.app_context():
-        
         if ParkingLot.query.count()==0:
             return "First add a parking lot to start reminders"
         today=date.today().isoformat()
-        use = db.session.query(Users.id, Users.email_id, Users.full_name).filter(not_(Users.id.in_(db.session.query(distinct(ReserveParkingSpot.user_id)).filter(func.date(ReserveParkingSpot.parking_timestamp) == today)))).all()
+        booked_today=(db.session.query(distinct(ReserveParkingSpot.user_id))
+                      .filter(func.date(ReserveParkingSpot.parking_timestamp)==today))
+        # Only customers: the admin account used to get a "book a slot" mail every day.
+        use=(db.session.query(Users.id,Users.email_id,Users.full_name)
+             .filter(Users.role=='user',not_(Users.id.in_(booked_today))).all())
 
-        users=[{'id':id,'email_id':email_id,'full_name':full_name} for id,email_id,full_name in use]
-
-
-        for user in users:
-            email=user['email_id']
-            name=user['full_name']
+        for _,email,name in use:
             msg=Message(
                 subject="Daily Parking Reminder",
                 sender=app.config['MAIL_USERNAME'],
                 recipients=[email],
-                body=f"Hi {name},\n\nYou haven't booked a parking slot today.Please book if needed.\n\nParking app team"
+                body=(f"Hi {name},\n\nYou haven't booked a parking slot today. Please book if needed."
+                      "\n\nParking app team")
             )
             try:
                 mail.send(msg)
-                print(f'mail sent to {email}')
-            except Exception as e:
-                print(f'Failed to send email to {email} : {e}')
-        return {'status':"Daily reminders sent","count":len(users)}
+            except Exception:
+                # One bad address must not stop the rest of the batch.
+                log.exception('daily reminder to %s failed', email)
+        return {'status':"Daily reminders sent","count":len(use)}
 
 @celery.task(name="tasks.user_task.monthly_reminders")
 def monthly_reminders():
@@ -42,15 +49,26 @@ def monthly_reminders():
         first_day=datetime.today().replace(day=1)
         last_day=first_day-timedelta(days=1)
         previous_month=last_day.strftime('%Y-%m')
-        use=(db.session.query(ReserveParkingSpot.user_id,Users.email_id,Users.full_name).join(Users,ReserveParkingSpot.user_id==Users.id).filter(func.strftime('%Y-%m', ReserveParkingSpot.parking_timestamp) == previous_month).distinct(ReserveParkingSpot.user_id).all())
+        in_month=func.strftime('%Y-%m',ReserveParkingSpot.parking_timestamp)==previous_month
+        use=(db.session.query(ReserveParkingSpot.user_id,Users.email_id,Users.full_name)
+             .join(Users,ReserveParkingSpot.user_id==Users.id)
+             .filter(in_month).distinct().order_by(ReserveParkingSpot.user_id).all())
         user_list=[{'user_id':user_id,'email_id':email_id,'full_name':full_name} for user_id,email_id,full_name in use]
         if not user_list:
             return 'no reservation last month'
         for user in user_list:
-            lott=(db.session.query(ReserveParkingSpot.lot_id,ParkingLot.prime_location_name,ParkingLot.address,func.count().label('total')).join(ParkingLot,ReserveParkingSpot.lot_id==ParkingLot.id).filter(func.strftime('%Y-%m', ReserveParkingSpot.parking_timestamp) == previous_month,ReserveParkingSpot.user_id==user['user_id']).group_by(ReserveParkingSpot.lot_id).first())
-            lot={'lot_id':lott[0],'prime_location_name':lott[1],'address':lott[2],'total':lott[3]}
-            count=ReserveParkingSpot.query.filter(ReserveParkingSpot.user_id==user['user_id'],func.strftime('%Y-%m', ReserveParkingSpot.parking_timestamp) == previous_month).count()
-            cost=db.session.query(func.coalesce(func.sum(ReserveParkingSpot.parking_cost),0)).filter(ReserveParkingSpot.user_id==user['user_id'],func.strftime('%Y-%m', ReserveParkingSpot.parking_timestamp) == previous_month).scalar()
+            mine=(ReserveParkingSpot.user_id==user['user_id'],in_month)
+            # Most visited first; without the ORDER BY this was simply the lowest lot id.
+            lott=(db.session.query(ReserveParkingSpot.lot_id,ParkingLot.prime_location_name,ParkingLot.address,
+                                   func.count().label('total'))
+                  .join(ParkingLot,ReserveParkingSpot.lot_id==ParkingLot.id)
+                  .filter(*mine).group_by(ReserveParkingSpot.lot_id)
+                  .order_by(func.count().desc(),ReserveParkingSpot.lot_id).first())
+            # Names are user/admin input: escape them before they go into the HTML mail.
+            lot={'lot_id':lott[0],'prime_location_name':escape(lott[1]),'address':escape(lott[2]),'total':lott[3]}
+            count,cost=(db.session.query(func.count(),func.coalesce(func.sum(ReserveParkingSpot.parking_cost),0))
+                        .filter(*mine).one())
+            full_name=escape(user['full_name'])
             msg=Message(
                     subject="Monthly Parking Report",
                     sender=app.config['MAIL_USERNAME'],
@@ -59,12 +77,13 @@ def monthly_reminders():
                     <html>
                         <body>
                             <h2 style="color:#2c3e50;">Monthly Parking Report - {previous_month}</h2>
-                            <p>Hi <strong>{user['full_name']}</strong>,</p>
+                            <p>Hi <strong>{full_name}</strong>,</p>
                             <p>Here is a summary of your parking activity last month:</p>
                             <ul>
                                 <li><strong>Total Reservations:</strong> {count}</li>
                                 <li><strong>Total Cost:</strong> ₹{cost}</li>
-                                <li><strong>Most Visited Lot:</strong> {lot['prime_location_name']} {lot['address']}</li>
+                                <li><strong>Most Visited Lot:</strong>
+                                    {lot['prime_location_name']} {lot['address']}</li>
                                 <li><strong>Times Visited:</strong> {lot['total']}</li>
                             </ul>
                             <p style="margin-top:20px;">Thank you for using the Parking App.</p>
@@ -75,27 +94,34 @@ def monthly_reminders():
                 )
             try:
                 mail.send(msg)
-                print(f"monthly report mail sent to {user['email_id']}")
-            except Exception as e:
-                print(f"Failed to send monthly report email to {user['email_id']}")
+            except Exception:
+                log.exception('monthly report to %s failed', user['email_id'])
         return {'status': "Monthly reports sent", "count": len(user_list)}
-    
+
 @celery.task
 def export_csv(user_id):
-    from ..app import app
+    from Backend.app import app
     with app.app_context():
-        reserve=(db.session.query(ReserveParkingSpot.id,ReserveParkingSpot.spot_id,ReserveParkingSpot.lot_id,ReserveParkingSpot.parking_timestamp,ReserveParkingSpot.leaving_timestamp,ReserveParkingSpot.parking_cost,ReserveParkingSpot.vehicle_number).filter(ReserveParkingSpot.user_id==user_id).all())
-        reservations=[{'id':id,'spot_id':spot_id,'lot_id':lot_id,'parking_timestamp':parking_timestamp,'leaving_timestamp':leaving_timestamp,'parking_cost':parking_cost,'vehicle_number':vehicle_number} for id,spot_id,lot_id,parking_timestamp,leaving_timestamp,parking_cost,vehicle_number in reserve]
-        export_csv_id = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../exports'))
-        os.makedirs(export_csv_id,exist_ok=True)
+        reserve=(db.session.query(ReserveParkingSpot.id,ReserveParkingSpot.spot_id,ReserveParkingSpot.lot_id,
+                                  ReserveParkingSpot.parking_timestamp,ReserveParkingSpot.leaving_timestamp,
+                                  ReserveParkingSpot.parking_cost,ReserveParkingSpot.vehicle_number)
+                 .filter(ReserveParkingSpot.user_id==user_id).order_by(ReserveParkingSpot.id).all())
+        os.makedirs(EXPORT_DIR,exist_ok=True)
 
         file_name=f"user_{user_id}_export.csv"
-        csv_file=os.path.join(export_csv_id,file_name)
+        csv_file=os.path.join(EXPORT_DIR,file_name)
 
-        with open(csv_file,"w",newline='') as files:
-            wri=csv.writer(files)
-            wri.writerow(['Reservation ID','Spot ID','Lot ID','Parking Timestamp','Leaving Timestamp','Cost','Vehicle Number'])
-            for row in reservations:
-                wri.writerow([row['id'],row['spot_id'],row['lot_id'],row['parking_timestamp'],row['leaving_timestamp'],row['parking_cost'],row['vehicle_number']])
-        print(f'CSV written in {csv_file}')
+        # Write a temp file and swap it in: a download during the export, or a failed export,
+        # used to serve a half-written CSV. UTF-8 so the file is the same on every OS.
+        fd,tmp_path=tempfile.mkstemp(dir=EXPORT_DIR,prefix=f'.{file_name}.',suffix='.tmp')
+        try:
+            with os.fdopen(fd,"w",newline='',encoding='utf-8') as files:
+                wri=csv.writer(files)
+                wri.writerow(['Reservation ID','Spot ID','Lot ID','Parking Timestamp','Leaving Timestamp',
+                              'Cost','Vehicle Number'])
+                wri.writerows(reserve)
+            os.replace(tmp_path,csv_file)
+        except BaseException:
+            os.unlink(tmp_path)
+            raise
         return {'status':'completed','file_name':file_name}
