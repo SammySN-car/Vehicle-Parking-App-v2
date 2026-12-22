@@ -15,7 +15,7 @@ class CSVExport(Resource):
         task=export_csv.delay(user_id)
 
         return {'message':'CSV export task started','task_id':task.id,'file_name':file_name},202
-    
+
 class CSVDownload(Resource):
     @jwt_required()
     @user_required
@@ -25,7 +25,7 @@ class CSVDownload(Resource):
 
         if file_name!=file:
             return {"message":"You are not authenticated for this file"},403
-        
+
         # The worker writes to EXPORT_DIR; a cwd-relative path broke when the API ran elsewhere.
         file_path = os.path.join(EXPORT_DIR, file)
 

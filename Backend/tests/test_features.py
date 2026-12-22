@@ -55,7 +55,8 @@ def test_edit_lot_refusal_does_not_leave_half_applied_changes(client, admin):
     assert res.status_code == 200
     # Shrinking below the taken spots is refused and nothing changes.
     make_lot(client, admin, spots=2, name='Busy')
-    busy = [x for x in client.get('/admin/home', headers=admin).get_json()['all_lot'] if x['prime_location_name'] == 'Busy'][0]
+    all_lots = client.get('/admin/home', headers=admin).get_json()['all_lot']
+    busy = [x for x in all_lots if x['prime_location_name'] == 'Busy'][0]
     client.post(f"/user/book/{busy['id']}", headers=user, json={'vehicle_number': 'AB2'})
     client.post(f"/user/book/{busy['id']}", headers=user, json={'vehicle_number': 'AB3'})
     res = client.put(f"/admin/edit_lot/{busy['id']}", headers=admin, json={
@@ -123,7 +124,8 @@ def test_admin_reservations_lists_and_filters(client, admin):
 
     active = client.get('/admin/reservations?status=active', headers=admin).get_json()['reservations']
     assert [r['vehicle_number'] for r in active] == ['KA02']
-    released = client.get(f'/admin/reservations?status=released&lot_id={lot_a}', headers=admin).get_json()['reservations']
+    released = client.get(f'/admin/reservations?status=released&lot_id={lot_a}',
+                          headers=admin).get_json()['reservations']
     assert released[0]['parking_cost'] == 40
     assert client.get('/admin/reservations?vehicle=ka', headers=admin).get_json()['total'] == 1
     assert client.get('/admin/reservations?status=bogus', headers=admin).status_code == 400

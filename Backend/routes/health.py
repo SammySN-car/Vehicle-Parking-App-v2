@@ -12,5 +12,6 @@ class Health(Resource):
             database='ok'
         except Exception:
             database='down'
-        status={'status':'ok' if database=='ok' else 'degraded','database':database,'cache':'ok' if cache.ping() else 'unavailable'}
+        status={'status':'ok' if database=='ok' else 'degraded','database':database,
+                'cache':'ok' if cache.ping() else 'unavailable'}
         return status,200 if database=='ok' else 503

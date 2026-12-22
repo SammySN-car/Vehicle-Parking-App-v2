@@ -20,7 +20,7 @@ class AdminSpot(Resource):
             occupied={'spot_id':occupied.spot_id,'user_id':occupied.user_id,'vehicle_number':occupied.vehicle_number,'parking_timestamp':occupied.parking_timestamp,'parking_cost':occupied.parking_cost}
         spots={'id':spot.id,'status':spot.status,'lot_id':spot.lot_id,'prime_location_name':spot.lot.prime_location_name,'occupied':occupied}
         return {'message':'here are the details','spots':spots},200
-    
+
     @jwt_required()
     @admin_required
     def delete(self,spot_id):
@@ -38,4 +38,3 @@ class AdminSpot(Resource):
             return {'message':'spot deleted successfully'},200
         else:
             return {'message':'spot is occupied'},409
-        

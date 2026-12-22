@@ -37,12 +37,12 @@ class AddLot(Resource):
                 lot_id=lot.id
             )
             db.session.add(spot)
-        
+
         db.session.commit()
         forget_summaries()
 
         return {'message':'lot added successfully'},201
-    
+
 class EditLot(Resource):
     @jwt_required()
     @admin_required
@@ -77,7 +77,7 @@ class EditLot(Resource):
         db.session.commit()
         forget_summaries()
         return {'message':'changes have been made successfully'},200
-    
+
     @jwt_required()
     @admin_required
     def get(self,lot_id):
@@ -86,7 +86,7 @@ class EditLot(Resource):
             return {'message':'Parking lot not found'},404
         lot_details={'prime_location_name':lot.prime_location_name,'price':lot.price,'address':lot.address,'pincode':lot.pincode,'maximum_number_of_spots':lot.maximum_number_of_spots}
         return {'message':"here are the details",'lot_details':lot_details},200
-    
+
 class DeleteLot(Resource):
     @jwt_required()
     @admin_required
@@ -119,4 +119,3 @@ class ViewLots(Resource):
         for lot in full_lots:
             lot['spots'] = spots_by_lot.get(lot['id'], [])
         return {'message':"Here are the details",'all_lot':full_lots},200
-        

@@ -43,7 +43,7 @@ class Register(Resource):
 
         if find_by_email(email_id):
             return {"message":'User already exist'},409
-        
+
         hashed_password=generate_password_hash(password)
         uses=Users(
             full_name=full_name,email_id=email_id,password=hashed_password,address=address,pincode=pincode
@@ -57,7 +57,7 @@ class Register(Resource):
             return {'message':'That name is already registered; add a middle name or initial'},409
 
         return {'message':'registered successfully'},201
-    
+
 class Login(Resource):
     def post(self):
         data=json_body()
@@ -82,4 +82,4 @@ class Login(Resource):
         access_token=create_access_token(identity=str(user.id))
 
         return {'message':'logged in','token':access_token,'role':user.role,'id':user.id},200
-    
+

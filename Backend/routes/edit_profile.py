@@ -40,7 +40,7 @@ class EditProfile(Resource):
             return {'message':'That name is already registered; add a middle name or initial'},409
 
         return {'message':'details have been updated'},200
-    
+
     @jwt_required()
     def get(self,role):
         user_id=get_jwt_identity()

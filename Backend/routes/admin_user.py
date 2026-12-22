@@ -20,5 +20,6 @@ class AdminUser(Resource):
         if q:
             query=query.filter(or_(Users.full_name.ilike(f'%{q}%'),Users.email_id.ilike(f'%{q}%')))
         rows,total=paginate(query.order_by(Users.id),*paging)
-        users = [{'id':user.id,'email_id':user.email_id,'full_name':user.full_name,'address':user.address,'pincode':user.pincode} for user in rows]
+        users=[{'id':user.id,'email_id':user.email_id,'full_name':user.full_name,'address':user.address,
+                'pincode':user.pincode} for user in rows]
         return {"message":"Here are the details","users":users,"total":total,"page":paging[0],"per_page":paging[1]},200
