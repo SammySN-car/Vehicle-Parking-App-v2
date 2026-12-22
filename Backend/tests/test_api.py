@@ -1,57 +1,7 @@
 """API regression tests. Run from the repository root: python -m pytest Backend/tests"""
-import os
-import tempfile
-
-import pytest
-
-_DB_DIR = tempfile.mkdtemp()
-os.environ['PARKING_DB_PATH'] = os.path.join(_DB_DIR, 'test.db')
-
-from Backend.app import app  # noqa: E402  (needs the env var first)
-from Backend.models.database import ParkingSpot, ReserveParkingSpot  # noqa: E402
-from Backend.utils.db import db  # noqa: E402
-
-
-@pytest.fixture()
-def client():
-    app.config['TESTING'] = True
-    with app.app_context():
-        for table in (ReserveParkingSpot, ParkingSpot):
-            table.query.delete()
-        db.session.execute(db.text("DELETE FROM Parking_lot"))
-        db.session.execute(db.text("DELETE FROM USERS WHERE role='user'"))
-        db.session.commit()
-    return app.test_client()
-
-
-def login(client, email, password):
-    res = client.post('/', json={'email_id': email, 'password': password})
-    assert res.status_code == 200, res.get_json()
-    return {'Authorization': f"Bearer {res.get_json()['token']}"}
-
-
-def register(client, name, email):
-    return client.post('/register', json={'full_name': name, 'email_id': email, 'password': 'pw',
-                                          'address': 'Street 1', 'pincode': '400001'})
-
-
-@pytest.fixture()
-def admin(client):
-    return login(client, 'ADMIN@gmail.com', 'admin')
-
-
-def make_lot(client, admin, spots=2, name='Central'):
-    res = client.post('/admin/add_lot', headers=admin, json={
-        'prime_location_name': name, 'address': 'Main Rd', 'pincode': 400001,
-        'price': 40, 'maximum_number_of_spots': spots})
-    assert res.status_code == 201
-    lots = client.get('/admin/home', headers=admin).get_json()['all_lot']
-    return [lot for lot in lots if lot['prime_location_name'] == name][0]['id']
-
-
-def make_user(client, name='Asha', email='asha@example.com'):
-    assert register(client, name, email).status_code == 201
-    return login(client, email, 'pw')
+from Backend.app import app
+from Backend.models.database import ParkingSpot, ReserveParkingSpot
+from Backend.tests.helpers import login, make_lot, make_user, register
 
 
 def test_booking_picks_a_free_spot_in_the_lot_even_if_the_client_sends_another(client, admin):
