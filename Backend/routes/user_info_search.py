@@ -1,5 +1,5 @@
 from flask_restful import Resource
-from flask import request
+from Backend.utils.http import json_body
 from flask_jwt_extended import jwt_required,get_jwt_identity
 from Backend.utils.db import db
 from Backend.models.database import ReserveParkingSpot,ParkingLot,ParkingSpot
@@ -24,7 +24,7 @@ class UserInfoSearch(Resource):
     @jwt_required()
     @user_required
     def post(self):
-        data=request.get_json() or {}
+        data=json_body()
         search_term=data.get('search_term')
         if search_term:
             lotts=(db.session.query(ParkingLot.id,ParkingLot.prime_location_name,ParkingLot.address,ParkingLot.price,ParkingLot.pincode,func.count().label('available')).join(ParkingSpot,ParkingLot.id==ParkingSpot.lot_id).filter((ParkingLot.prime_location_name.ilike(f"%{search_term}%"))|(func.cast(ParkingLot.pincode,String).ilike(f"%{search_term}%")),ParkingSpot.status=='A').group_by(ParkingLot.id).all())

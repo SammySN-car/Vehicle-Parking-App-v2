@@ -1,5 +1,5 @@
 from flask_restful import Resource
-from flask import request
+from Backend.utils.http import json_body
 from flask_jwt_extended import jwt_required
 from Backend.utils.jwt_utils import admin_required
 from Backend.models.database import ParkingLot,ParkingSpot,Users
@@ -9,7 +9,7 @@ class AdminSearch(Resource):
     @jwt_required()
     @admin_required
     def post(self):
-        data=request.get_json()
+        data=json_body()
         search_by=data.get('search_by')
         search_term=data.get('search_term')
 

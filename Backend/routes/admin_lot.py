@@ -1,37 +1,38 @@
 from flask_restful import Resource
-from flask import request
 from flask_jwt_extended import jwt_required
 from Backend.utils.db import db
 from Backend.models.database import ParkingLot,ParkingSpot
 from Backend.utils.jwt_utils import admin_required
 from Backend.utils.redis_client import forget_summaries
+from Backend.utils.http import json_body,as_int
 from sqlalchemy import text
+
+
+def _lot_fields():
+    """Validated lot fields from the request body, or an error response tuple."""
+    data=json_body()
+    fields={k:data.get(k) for k in ('prime_location_name','price','address','pincode','maximum_number_of_spots')}
+    if not all(fields.values()):
+        return None,({'message':'require all details'},400)
+    for key,minimum in (('price',1),('pincode',0),('maximum_number_of_spots',1)):
+        number=as_int(fields[key],minimum=minimum)
+        if number is None:
+            return None,({'message':f'{key} must be a whole number of at least {minimum}'},400)
+        fields[key]=number
+    return fields,None
 
 class AddLot(Resource):
     @jwt_required()
     @admin_required
     def post(self):
-        data=request.get_json()
-        prime_location_name=data.get('prime_location_name')
-        price=data.get('price')
-        address=data.get('address')
-        pincode=data.get('pincode')
-        maximum_number_of_spots=data.get('maximum_number_of_spots')
-
-        if not all([prime_location_name,price,address,pincode,maximum_number_of_spots]):
-            return {'message':'require all details'},400
-        
-        lot=ParkingLot(
-            prime_location_name=prime_location_name,
-            price=price,
-            address=address,
-            pincode=pincode,
-            maximum_number_of_spots=maximum_number_of_spots
-        )
+        fields,error=_lot_fields()
+        if error:
+            return error
+        lot=ParkingLot(**fields)
         db.session.add(lot)
         db.session.flush()
 
-        for _ in range(int(maximum_number_of_spots)):
+        for _ in range(fields['maximum_number_of_spots']):
             spot=ParkingSpot(
                 lot_id=lot.id
             )
@@ -46,27 +47,16 @@ class EditLot(Resource):
     @jwt_required()
     @admin_required
     def put(self,lot_id):
-        data=request.get_json()
-        prime_location_name=data.get('prime_location_name')
-        price=data.get('price')
-        address=data.get('address')
-        pincode=data.get('pincode')
-        maximum_number_of_spots=data.get('maximum_number_of_spots')
-
-        if not all([prime_location_name,price,address,pincode,maximum_number_of_spots]):
-            return {'message':'require all details'},400
-        
-
+        fields,error=_lot_fields()
+        if error:
+            return error
         lot=ParkingLot.query.get(lot_id)
         if not lot:
             return {'message':'Parking lot not found'},404
-        maximum_number_of_spots=int(maximum_number_of_spots)
+        maximum_number_of_spots=fields['maximum_number_of_spots']
         lots=lot.maximum_number_of_spots
-        lot.prime_location_name=prime_location_name
-        lot.price=price
-        lot.address=address
-        lot.pincode=pincode
-        lot.maximum_number_of_spots=maximum_number_of_spots
+        for key,value in fields.items():
+            setattr(lot,key,value)
 
         if maximum_number_of_spots > lots:
             for _ in range(maximum_number_of_spots - lots):
@@ -79,6 +69,7 @@ class EditLot(Resource):
                 for spot in ParkingSpot.query.filter_by(lot_id=lot_id,status='A').limit(to_remove).all():
                     db.session.delete(spot)
             else:
+                db.session.rollback()
                 return {'message':'Free up spot first to delete'},409
         db.session.commit()
         forget_summaries()

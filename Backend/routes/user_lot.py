@@ -1,5 +1,5 @@
 from flask_restful import Resource
-from flask import request
+from Backend.utils.http import json_body
 from flask_jwt_extended import jwt_required,get_jwt_identity
 from Backend.utils.db import db
 from Backend.utils.jwt_utils import user_required
@@ -30,7 +30,7 @@ class UserLotBook(Resource):
     @user_required
     def post(self,lot_id):
         user_id=get_jwt_identity()
-        data=request.get_json() or {}
+        data=json_body()
         vehicle_number=(data.get('vehicle_number') or '').strip().upper()
         if not vehicle_number:
             return {"message": "Enter a vehicle number"}, 400
