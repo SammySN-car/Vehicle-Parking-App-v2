@@ -6,8 +6,33 @@ from Backend.utils.jwt_utils import user_required
 from Backend.utils.redis_client import forget_summaries
 from Backend.models.database import ParkingLot,ParkingSpot,ReserveParkingSpot
 from datetime import datetime
+from sqlalchemy import update
 
 TIME_FORMAT="%Y-%m-%d %H:%M:%S"
+CLAIM_ATTEMPTS=5
+
+
+def _first_free_spot(lot_id):
+    return ParkingSpot.query.filter_by(lot_id=lot_id,status='A').order_by(ParkingSpot.id).first()
+
+
+def _claim_free_spot(lot_id):
+    """Mark a free spot of the lot taken and return it, or None when the lot is full.
+
+    The UPDATE only matches while the spot is still free, so two requests that read the
+    same free spot cannot both take it: the loser sees rowcount 0 and tries the next one.
+    """
+    for _ in range(CLAIM_ATTEMPTS):
+        spot=_first_free_spot(lot_id)
+        if spot is None:
+            return None
+        claimed=db.session.execute(
+            update(ParkingSpot).where(ParkingSpot.id==spot.id,ParkingSpot.status=='A').values(status='O')
+        ).rowcount
+        if claimed:
+            db.session.refresh(spot)
+            return spot
+    return None
 
 
 def _hours_and_cost(reservation, now):
@@ -36,8 +61,10 @@ class UserLotBook(Resource):
             return {"message": "Enter a vehicle number"}, 400
         if not ParkingLot.query.get(lot_id):
             return {'message':'Parking lot not found'},404
+        if ReserveParkingSpot.query.filter_by(vehicle_number=vehicle_number,leaving_timestamp=None).first():
+            return {'message':'This vehicle is already parked; release it first'},409
         # The server picks the spot: a client-sent id could belong to another lot or be taken.
-        spot=ParkingSpot.query.filter_by(lot_id=lot_id,status='A').order_by(ParkingSpot.id).first()
+        spot=_claim_free_spot(lot_id)
         if not spot:
             return {'message':'No free spot left in this lot'},409
         reserve=ReserveParkingSpot(
@@ -48,7 +75,6 @@ class UserLotBook(Resource):
             parking_timestamp=datetime.now().strftime(TIME_FORMAT)
         )
         db.session.add(reserve)
-        spot.status='O'
         db.session.commit()
         forget_summaries(user_id)
         return {'message':'Slot has been booked','reservation_id':reserve.id,'spot_id':spot.id},201
@@ -85,11 +111,17 @@ class UserReleaseBook(Resource):
             return {'message':'This reservation is already released'},409
         now=datetime.now()
         _,parking_cost=_hours_and_cost(reserve, now)
-        reserve.parking_cost=parking_cost
-        reserve.leaving_timestamp=now.strftime(TIME_FORMAT)
-        spot=ParkingSpot.query.get(reserve.spot_id)
-        if spot:
-            spot.status='A'
+        # Only close it if nobody else did meanwhile: a second concurrent release would
+        # otherwise overwrite the bill and free a spot that may already be re-booked.
+        closed=db.session.execute(
+            update(ReserveParkingSpot)
+            .where(ReserveParkingSpot.id==reserve.id,ReserveParkingSpot.leaving_timestamp.is_(None))
+            .values(parking_cost=parking_cost,leaving_timestamp=now.strftime(TIME_FORMAT))
+        ).rowcount
+        if not closed:
+            db.session.rollback()
+            return {'message':'This reservation is already released'},409
+        db.session.execute(update(ParkingSpot).where(ParkingSpot.id==reserve.spot_id).values(status='A'))
         db.session.commit()
         forget_summaries(reserve.user_id)
         return {"message": "Spot released successfully",'parking_cost':parking_cost}, 200
