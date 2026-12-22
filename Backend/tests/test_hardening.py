@@ -164,3 +164,51 @@ def test_admin_location_search_needs_a_term(client, admin):
     make_lot(client, admin, name='None Street')
     res = client.post('/admin/search', headers=admin, json={'search_by': 'prime_location_name'})
     assert res.status_code == 400
+
+
+def test_daily_reminders_skip_the_admin(client, admin, monkeypatch):
+    from Backend.app import mail
+    from Backend.tasks.user_task import daily_reminders
+    make_lot(client, admin)
+    make_user(client)
+    sent = []
+    monkeypatch.setattr(mail, 'send', lambda msg: sent.extend(msg.recipients))
+    result = daily_reminders()
+    assert sent == ['asha@example.com']
+    assert result['count'] == 1
+
+
+def test_csv_export_writes_utf8_and_replaces_atomically(client, admin, monkeypatch, tmp_path):
+    import csv
+
+    from Backend.models.database import Users
+    from Backend.tasks import user_task
+    monkeypatch.setattr(user_task, 'EXPORT_DIR', str(tmp_path))
+    lot = make_lot(client, admin)
+    user = make_user(client)
+    _book_and_release(client, user, lot, 'MH01')
+    with app.app_context():
+        user_id = Users.query.filter_by(email_id='asha@example.com').first().id
+
+    assert user_task.export_csv(user_id)['file_name'] == f'user_{user_id}_export.csv'
+    target = tmp_path / f'user_{user_id}_export.csv'
+    rows = list(csv.reader(target.open(encoding='utf-8', newline='')))
+    assert rows[0][0] == 'Reservation ID' and rows[1][-1] == 'MH01'
+    good = target.read_bytes()
+
+    # A failing export must leave the previous file intact and no temp files behind.
+    class Boom:
+        def __init__(self, f):
+            self.f = f
+
+        def writerow(self, row):
+            self.f.write('partial')
+            raise RuntimeError('disk full')
+
+    monkeypatch.setattr(user_task.csv, 'writer', Boom)
+    try:
+        user_task.export_csv(user_id)
+    except RuntimeError:
+        pass
+    assert target.read_bytes() == good
+    assert sorted(p.name for p in tmp_path.iterdir()) == [target.name]

@@ -1,7 +1,10 @@
 from Backend.celery_work import celery
 from Backend.utils.db import db
 from Backend.models.database import ParkingLot,ReserveParkingSpot,Users
-import csv,logging,os
+import csv
+import logging
+import os
+import tempfile
 from datetime import datetime,date,timedelta
 from flask_mail import Message
 from sqlalchemy import func,not_,distinct
@@ -17,14 +20,19 @@ def daily_reminders():
         if ParkingLot.query.count()==0:
             return "First add a parking lot to start reminders"
         today=date.today().isoformat()
-        use = db.session.query(Users.id, Users.email_id, Users.full_name).filter(not_(Users.id.in_(db.session.query(distinct(ReserveParkingSpot.user_id)).filter(func.date(ReserveParkingSpot.parking_timestamp) == today)))).all()
+        booked_today=(db.session.query(distinct(ReserveParkingSpot.user_id))
+                      .filter(func.date(ReserveParkingSpot.parking_timestamp)==today))
+        # Only customers: the admin account used to get a "book a slot" mail every day.
+        use=(db.session.query(Users.id,Users.email_id,Users.full_name)
+             .filter(Users.role=='user',not_(Users.id.in_(booked_today))).all())
 
         for _,email,name in use:
             msg=Message(
                 subject="Daily Parking Reminder",
                 sender=app.config['MAIL_USERNAME'],
                 recipients=[email],
-                body=f"Hi {name},\n\nYou haven't booked a parking slot today.Please book if needed.\n\nParking app team"
+                body=(f"Hi {name},\n\nYou haven't booked a parking slot today. Please book if needed."
+                      "\n\nParking app team")
             )
             try:
                 mail.send(msg)
@@ -81,14 +89,26 @@ def monthly_reminders():
 def export_csv(user_id):
     from Backend.app import app
     with app.app_context():
-        reserve=(db.session.query(ReserveParkingSpot.id,ReserveParkingSpot.spot_id,ReserveParkingSpot.lot_id,ReserveParkingSpot.parking_timestamp,ReserveParkingSpot.leaving_timestamp,ReserveParkingSpot.parking_cost,ReserveParkingSpot.vehicle_number).filter(ReserveParkingSpot.user_id==user_id).all())
+        reserve=(db.session.query(ReserveParkingSpot.id,ReserveParkingSpot.spot_id,ReserveParkingSpot.lot_id,
+                                  ReserveParkingSpot.parking_timestamp,ReserveParkingSpot.leaving_timestamp,
+                                  ReserveParkingSpot.parking_cost,ReserveParkingSpot.vehicle_number)
+                 .filter(ReserveParkingSpot.user_id==user_id).order_by(ReserveParkingSpot.id).all())
         os.makedirs(EXPORT_DIR,exist_ok=True)
 
         file_name=f"user_{user_id}_export.csv"
         csv_file=os.path.join(EXPORT_DIR,file_name)
 
-        with open(csv_file,"w",newline='') as files:
-            wri=csv.writer(files)
-            wri.writerow(['Reservation ID','Spot ID','Lot ID','Parking Timestamp','Leaving Timestamp','Cost','Vehicle Number'])
-            wri.writerows(reserve)
+        # Write a temp file and swap it in: a download during the export, or a failed export,
+        # used to serve a half-written CSV. UTF-8 so the file is the same on every OS.
+        fd,tmp_path=tempfile.mkstemp(dir=EXPORT_DIR,prefix=f'.{file_name}.',suffix='.tmp')
+        try:
+            with os.fdopen(fd,"w",newline='',encoding='utf-8') as files:
+                wri=csv.writer(files)
+                wri.writerow(['Reservation ID','Spot ID','Lot ID','Parking Timestamp','Leaving Timestamp',
+                              'Cost','Vehicle Number'])
+                wri.writerows(reserve)
+            os.replace(tmp_path,csv_file)
+        except BaseException:
+            os.unlink(tmp_path)
+            raise
         return {'status':'completed','file_name':file_name}
