@@ -134,3 +134,33 @@ def test_deleting_a_lot_still_removes_its_spots_and_reservations(client, admin):
         left = [db.session.execute(text(f'SELECT COUNT(*) FROM {t}')).scalar()
                 for t in ('Parking_spot', 'Reserve_parking_spot')]
     assert left == [0, 0]
+
+
+def test_email_case_does_not_create_a_second_account(client):
+    make_user(client, 'Asha', 'asha@example.com')
+    res = client.post('/register', json={'full_name': 'Other', 'email_id': ' ASHA@Example.com ', 'password': 'pw',
+                                         'address': 'A', 'pincode': '1'})
+    assert res.status_code == 409
+    # Signing in with different casing reaches the same account.
+    assert client.post('/', json={'email_id': 'Asha@Example.COM', 'password': 'pw'}).status_code == 200
+
+
+def test_non_text_password_is_rejected_not_a_crash(client):
+    make_user(client)
+    assert client.post('/', json={'email_id': 'asha@example.com', 'password': 123}).status_code == 401
+    res = client.post('/register', json={'full_name': 'N', 'email_id': 'n@example.com', 'password': 123,
+                                         'address': 'A', 'pincode': '1'})
+    assert res.status_code == 400
+
+
+def test_renaming_yourself_to_a_taken_name_is_a_conflict(client):
+    make_user(client, 'Asha', 'asha@example.com')
+    ravi = make_user(client, 'Ravi', 'ravi@example.com')
+    res = client.put('/user/edit_profile', headers=ravi, json={'full_name': 'Asha', 'address': 'A', 'pincode': '1'})
+    assert res.status_code == 409
+
+
+def test_admin_location_search_needs_a_term(client, admin):
+    make_lot(client, admin, name='None Street')
+    res = client.post('/admin/search', headers=admin, json={'search_by': 'prime_location_name'})
+    assert res.status_code == 400

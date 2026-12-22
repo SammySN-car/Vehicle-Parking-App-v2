@@ -25,6 +25,10 @@ class AdminSearch(Resource):
             else:
                 return {'message':'user not found'},404
         elif search_by=='prime_location_name':
+            search_term=str(search_term or '').strip()
+            if not search_term:
+                # A missing term used to search for the text 'None'.
+                return {'message':'Enter a location to search for'},400
             lots=ParkingLot.query.filter(ParkingLot.prime_location_name.ilike(f"%{search_term}%")).all()
             if lots:
                 results=[]

@@ -8,9 +8,15 @@ from flask_jwt_extended import create_access_token
 from Backend.models.database import Users
 from Backend.utils.http import json_body,as_int
 from Backend.utils.rate_limit import FailureThrottle
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 EMAIL_RE=re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+
+def find_by_email(email_id):
+    """Emails are matched case-insensitively, so Asha@x.com and asha@x.com are one account."""
+    return Users.query.filter(func.lower(Users.email_id)==email_id.lower()).first()
+
 
 login_throttle=FailureThrottle(
     max_failures=int(os.getenv('LOGIN_MAX_FAILURES', 5)),
@@ -20,21 +26,22 @@ login_throttle=FailureThrottle(
 class Register(Resource):
     def post(self):
         data=json_body()
-        full_name=data.get('full_name')
-        email_id=data.get('email_id')
+        full_name=str(data.get('full_name') or '').strip()
+        email_id=str(data.get('email_id') or '').strip()
         password=data.get('password')
         address=data.get('address')
         pincode=data.get('pincode')
 
         if not all([full_name,email_id,password,address,pincode]):
             return {'message':'Require all details'},400
-        if not EMAIL_RE.match(str(email_id)):
+        if not isinstance(password,str):
+            return {'message':'Password must be text'},400
+        if not EMAIL_RE.match(email_id):
             return {'message':'Enter a valid email address'},400
         if as_int(pincode,minimum=0) is None:
             return {'message':'Pincode must be a number'},400
 
-        userd=Users.query.filter_by(email_id=email_id).first()
-        if userd:
+        if find_by_email(email_id):
             return {"message":'User already exist'},409
         
         hashed_password=generate_password_hash(password)
@@ -54,19 +61,20 @@ class Register(Resource):
 class Login(Resource):
     def post(self):
         data=json_body()
-        email_id=data.get('email_id')
+        email_id=str(data.get('email_id') or '').strip()
         password=data.get('password')
 
         if not all([email_id,password]):
             return {'message':'require all details'},400
 
-        throttle_key=(request.remote_addr,str(email_id).lower())
+        throttle_key=(request.remote_addr,email_id.lower())
         wait=login_throttle.retry_after(throttle_key)
         if wait:
-            return {'message':'Too many failed sign-in attempts, try again later','retry_after':wait},429,{'Retry-After':str(wait)}
+            return ({'message':'Too many failed sign-in attempts, try again later','retry_after':wait},
+                    429,{'Retry-After':str(wait)})
 
-        user=Users.query.filter_by(email_id=email_id).first()
-        if not user or not check_password_hash(user.password,password):
+        user=find_by_email(email_id)
+        if not user or not isinstance(password,str) or not check_password_hash(user.password,password):
             login_throttle.fail(throttle_key)
             return {"message":'wrong details'},401
 
