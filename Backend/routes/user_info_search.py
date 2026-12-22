@@ -4,7 +4,7 @@ from flask_jwt_extended import jwt_required,get_jwt_identity
 from Backend.utils.db import db
 from Backend.models.database import ReserveParkingSpot,ParkingLot,ParkingSpot
 from Backend.utils.jwt_utils import user_required
-from sqlalchemy import func,cast,String
+from sqlalchemy import func,String
 
 class UserInfoSearch(Resource):
     @jwt_required()

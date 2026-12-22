@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 class AddLot(Resource):
     @jwt_required()
-    @admin_required 
+    @admin_required
     def post(self):
         data=request.get_json()
         prime_location_name=data.get('prime_location_name')
@@ -73,12 +73,11 @@ class EditLot(Resource):
                 spot=ParkingSpot(lot_id=lot.id)
                 db.session.add(spot)
         elif maximum_number_of_spots<lots:
-            fot=ParkingSpot.query.filter_by(lot_id=lot_id,status='A').count()
-            star=lots-maximum_number_of_spots
-            if star<=fot:
-                spoto=ParkingSpot.query.filter_by(lot_id=lot_id,status='A').limit(star).all()
-                for spo in spoto:
-                    db.session.delete(spo)
+            free=ParkingSpot.query.filter_by(lot_id=lot_id,status='A').count()
+            to_remove=lots-maximum_number_of_spots
+            if to_remove<=free:
+                for spot in ParkingSpot.query.filter_by(lot_id=lot_id,status='A').limit(to_remove).all():
+                    db.session.delete(spot)
             else:
                 return {'message':'Free up spot first to delete'},409
         db.session.commit()
@@ -98,7 +97,6 @@ class DeleteLot(Resource):
     @jwt_required()
     @admin_required
     def delete(self,lot_id):
-        
         count=ParkingSpot.query.filter_by(lot_id=lot_id,status='O').count()
         if count>0:
             return {'message':'Cannot delete because all spots are not available'},409
@@ -120,14 +118,11 @@ class ViewLots(Resource):
                         (SELECT COUNT(*) FROM Parking_spot ps WHERE ps.lot_id = pl.id AND ps.status = 'O') AS Occupied
                     FROM Parking_lot pl
                 """)
-        result = db.session.execute(sql)
-        lots = [dict(row._mapping) for row in result]
-        full_lots=[]
-        for lot in lots:
-            spo=ParkingSpot.query.filter_by(lot_id=lot['id']).all()
-            spots=[{'id':l.id,'lot_id':l.lot_id,'status':l.status} for l in spo]
-            lott=dict(lot)
-            lott['spots'] = [dict(spot) for spot in spots]
-            full_lots.append(lott)
+        full_lots = [dict(row._mapping) for row in db.session.execute(sql)]
+        spots_by_lot = {}
+        for spot in ParkingSpot.query.order_by(ParkingSpot.id).all():
+            spots_by_lot.setdefault(spot.lot_id, []).append({'id':spot.id,'lot_id':spot.lot_id,'status':spot.status})
+        for lot in full_lots:
+            lot['spots'] = spots_by_lot.get(lot['id'], [])
         return {'message':"Here are the details",'all_lot':full_lots},200
         

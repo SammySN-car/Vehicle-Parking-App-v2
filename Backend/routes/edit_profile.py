@@ -3,7 +3,7 @@ from flask import request
 from flask_jwt_extended import jwt_required,get_jwt_identity
 from Backend.utils.db import db
 from Backend.models.database import Users
-from werkzeug.security import generate_password_hash,check_password_hash
+from werkzeug.security import generate_password_hash
 
 class EditProfile(Resource):
     @jwt_required()

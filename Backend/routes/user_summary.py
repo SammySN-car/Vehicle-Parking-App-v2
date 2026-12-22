@@ -1,5 +1,4 @@
 from flask_restful import Resource
-from flask import request
 from sqlalchemy import func
 from flask_jwt_extended import jwt_required,get_jwt_identity
 from Backend.utils.db import db

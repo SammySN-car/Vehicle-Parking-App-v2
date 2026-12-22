@@ -1,5 +1,4 @@
 from flask import Flask
-from flask_sqlalchemy import SQLAlchemy
 from flask_cors import CORS
 from flask_restful import Api
 from flask_jwt_extended import JWTManager
@@ -30,23 +29,20 @@ jwt=JWTManager(app)
 
 # PARKING_DB_PATH lets tests use a throwaway database.
 db_path = os.getenv('PARKING_DB_PATH') or os.path.join(os.path.dirname(__file__), 'data', 'parking.db')
-os.makedirs(os.path.dirname(db_path), exist_ok=True)  # ensure the folder exists
+os.makedirs(os.path.dirname(db_path), exist_ok=True)
 
 app.config['SQLALCHEMY_DATABASE_URI'] = f'sqlite:///{db_path}'
-#app.config['SQLALCHEMY_DATABASE_URI']='sqlite:///Backend/data/parking.db'
 db.init_app(app)
 
-from Backend.models.database import Users,ParkingLot,ParkingSpot,ReserveParkingSpot
+from Backend.models.database import Users
 
 with app.app_context():
     db.create_all()
-    print("DB ready")
     if not Users.query.filter_by(role='admin').first():
-        passwor='admin'
         adm=Users(
             full_name='ADMIN',
             email_id="ADMIN@gmail.com",
-            password=generate_password_hash(passwor),
+            password=generate_password_hash('admin'),
             address="ADMINS HOME",
             pincode='000000',
             role='admin'
