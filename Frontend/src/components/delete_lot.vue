@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import api, { errorMessage } from '@/api'
 import AppShell from './AppShell.vue'
 
-// This page used to delete the lot as soon as it opened. Now it asks first.
 const route = useRoute()
 const router = useRouter()
 const lotId = Number(route.params.lot_id)
