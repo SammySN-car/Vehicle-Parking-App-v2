@@ -62,6 +62,18 @@ MAIL_USE_TLS=False
 MAIL_USE_SSL=True
 ```
 
+Optional settings (defaults shown):
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed frontend origins |
+| `JWT_EXPIRES_HOURS` | `24` | Access-token lifetime |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `ADMIN@gmail.com` / `admin` | Admin account seeded on first run only |
+| `LOGIN_MAX_FAILURES` / `LOGIN_WINDOW_SECONDS` | `5` / `300` | Failed sign-ins allowed per IP + email before `429` |
+| `REDIS_CACHE_URL` | `redis://localhost:6379/2` | Summary cache |
+| `CELERY_BROKER_URL` / `CELERY_RESULT_BACKEND` | `redis://localhost:6379/0` / `/1` | Celery |
+| `PARKING_DB_PATH` | `Backend/data/parking.db` | SQLite file |
+
 > Use a [Gmail App Password](https://myaccount.google.com/apppasswords), not your login password. `.env` is gitignored.
 
 ### 3. Redis (for Celery)
@@ -101,7 +113,7 @@ npm run dev
 # → http://localhost:5173
 ```
 
-Default admin (seeded on first run): `ADMIN@gmail.com` / `admin`.
+Default admin (seeded on first run): `ADMIN@gmail.com` / `admin` — override with `ADMIN_EMAIL` / `ADMIN_PASSWORD` before the first run.
 
 The frontend talks to `http://localhost:5000` by default; set `VITE_API_URL` in `Frontend/.env.local` to point it elsewhere. Redis is optional for the API: without it the summaries are simply not cached.
 
@@ -126,6 +138,11 @@ The UI is drawn as a lot seen from above: each lot is a strip of painted bays, a
 | GET/POST | `/admin/home`, `/admin/add_lot`, … | Admin lots/spots |
 | GET/POST | `/user/home`, `/user/book/<id>`, … | User bookings |
 | GET | `/user/export_csv` | Kick off Celery CSV job |
+| GET | `/admin/users?q=&page=&per_page=` | Users; optional name/email search and paging (full list when `per_page` is omitted) |
+| GET | `/admin/reservations?status=active\|released&lot_id=&user_id=&vehicle=&page=&per_page=` | All reservations, newest first (50 per page by default, max 100) |
+| GET | `/health` | `200` with database/cache status, `503` if the database is unreachable |
+
+Request bodies are validated: missing or non-JSON bodies, non-numeric prices/pincodes/spot counts and malformed emails get a `400` with a `message`. Repeated failed sign-ins return `429` with a `Retry-After` header.
 
 Interactive docs: none by default (Flask-RESTful routes registered manually).
 
